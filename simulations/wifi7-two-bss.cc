@@ -31,12 +31,142 @@ ObssPdResetCallback(uint8_t bssColor,
         obssResetBss2++;
     }
 }
+
+// =====================================================
+// RUNTIME OBSS/PD CONTROL
+// =====================================================
+
+Ptr<ObssPdAlgorithm>
+GetObssPdAlgorithm(Ptr<NetDevice> netDevice)
+{
+    Ptr<WifiNetDevice> device =
+        DynamicCast<WifiNetDevice>(netDevice);
+
+    NS_ABORT_MSG_IF(!device, "Wi-Fi device not found");
+
+    auto hePhy =
+        std::dynamic_pointer_cast<HePhy>(
+            device->GetPhy()->GetPhyEntity(WIFI_MOD_CLASS_HE));
+
+    NS_ABORT_MSG_IF(!hePhy, "HE PHY not found");
+
+    Ptr<ObssPdAlgorithm> algorithm =
+        hePhy->GetObssPdAlgorithm();
+
+    NS_ABORT_MSG_IF(!algorithm, "OBSS/PD algorithm not found");
+
+    return algorithm;
+}
+
+void
+ChangeObssPdLevel(Ptr<ObssPdAlgorithm> algorithm,
+                  double newLevel,
+                  uint32_t apId)
+{
+    NS_ABORT_MSG_IF(newLevel < -82.0 || newLevel > -62.0,
+                    "OBSS/PD level outside test range");
+
+    DoubleValue oldValue;
+    algorithm->GetAttribute("ObssPdLevel", oldValue);
+
+    algorithm->SetAttribute(
+        "ObssPdLevel", DoubleValue(newLevel));
+
+    DoubleValue currentValue;
+    algorithm->GetAttribute("ObssPdLevel", currentValue);
+
+    std::cout
+        << "[OBSS UPDATE] Time: "
+        << Simulator::Now().GetSeconds()
+        << " s | AP" << apId
+        << " | Old: " << oldValue.Get()
+        << " dBm | New: " << currentValue.Get()
+        << " dBm"
+        << std::endl;
+}
+
+
+// =====================================================
+// PER-DEVICE OBSS/PD MONITORING
+// =====================================================
+
+struct ObssDeviceStats
+{
+    uint64_t resets = 0;
+    uint64_t restricted = 0;
+    double lastSiso = 0;
+    double lastMimo = 0;
+};
+
+ObssDeviceStats deviceStats[8];
+
+void
+DeviceResetCallback(uint32_t deviceId,
+                    uint8_t bssColor,
+                    dBm_u rssiDbm,
+                    bool powerRestricted,
+                    dBm_u txPowerMaxDbmSiso,
+                    dBm_u txPowerMaxDbmMimo)
+{
+    auto& stats = deviceStats[deviceId];
+
+    stats.resets++;
+
+    if (powerRestricted)
+    {
+        stats.restricted++;
+        stats.lastSiso = txPowerMaxDbmSiso;
+        stats.lastMimo = txPowerMaxDbmMimo;
+    }
+}
+
+void
+PrintObssStats(NetDeviceContainer devices)
+{
+    std::cout
+        << "\n===== OBSS/PD SNAPSHOT AT "
+        << Simulator::Now().GetSeconds()
+        << " s =====\n";
+
+    for (uint32_t i = 0; i < devices.GetN(); i++)
+    {
+        auto algorithm = GetObssPdAlgorithm(devices.Get(i));
+
+        DoubleValue level;
+        algorithm->GetAttribute("ObssPdLevel", level);
+
+        auto& stats = deviceStats[i];
+
+        std::cout
+            << "Device " << i
+            << " | Threshold: " << level.Get()
+            << " dBm | Resets: " << stats.resets
+            << " | Restricted: " << stats.restricted;
+
+        if (stats.restricted > 0)
+        {
+            std::cout
+                << " | Max SISO: " << stats.lastSiso
+                << " dBm | Max MIMO: " << stats.lastMimo
+                << " dBm";
+        }
+
+        std::cout << std::endl;
+
+        stats = ObssDeviceStats{};
+    }
+}
+
 int main(int argc, char* argv[])
 {
     double obssPd = -72.0;
+    bool runtimeTest = false;
 
     CommandLine cmd(__FILE__);
     cmd.AddValue("obssPd", "OBSS/PD threshold in dBm", obssPd);
+    cmd.AddValue("runtimeTest",
+                 "Enable runtime OBSS/PD test",
+                 runtimeTest);
     cmd.Parse(argc, argv);
     // =====================================================
     // 1. CREATE NODES
@@ -409,6 +539,69 @@ FlowMonitorHelper flowmonHelper;
 
 Ptr<FlowMonitor> monitor =
     flowmonHelper.InstallAll();
+
+
+// =====================================================
+// RUNTIME OBSS/PD EXPERIMENT
+// =====================================================
+
+if (runtimeTest)
+{
+    NetDeviceContainer monitoredDevices;
+
+    monitoredDevices.Add(apDevices1);
+    monitoredDevices.Add(apDevices2);
+    monitoredDevices.Add(staDevices1);
+    monitoredDevices.Add(staDevices2);
+
+    for (uint32_t i = 0; i < monitoredDevices.GetN(); i++)
+    {
+        auto algorithm =
+            GetObssPdAlgorithm(monitoredDevices.Get(i));
+
+        algorithm->SetAttribute(
+            "ObssPdLevel", DoubleValue(-82.0));
+
+        bool connected = algorithm->TraceConnectWithoutContext(
+            "Reset",
+            MakeBoundCallback(&DeviceResetCallback, i));
+
+        NS_ABORT_MSG_IF(!connected, "Reset trace connection failed");
+    }
+
+    auto ap1Algorithm =
+        GetObssPdAlgorithm(apDevices1.Get(0));
+
+    Simulator::Schedule(
+        Seconds(1.0),
+        &PrintObssStats,
+        monitoredDevices);
+
+    Simulator::Schedule(
+        Seconds(4.0),
+        &PrintObssStats,
+        monitoredDevices);
+
+    Simulator::Schedule(
+        Seconds(4.0),
+        &ChangeObssPdLevel,
+        ap1Algorithm, -72.0, 1u);
+
+    Simulator::Schedule(
+        Seconds(7.0),
+        &PrintObssStats,
+        monitoredDevices);
+
+    Simulator::Schedule(
+        Seconds(7.0),
+        &ChangeObssPdLevel,
+        ap1Algorithm, -82.0, 1u);
+
+    Simulator::Schedule(
+        Seconds(10.0),
+        &PrintObssStats,
+        monitoredDevices);
+}
 
 Simulator::Stop(Seconds(11.0));
 

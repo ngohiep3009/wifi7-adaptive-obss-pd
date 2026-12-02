@@ -1,0 +1,4 @@
+Start_s,End_s,AP1_dBm,AP2_dBm,STA_dBm,AP1_resets,Restricted_events,Max_SISO_dBm,Max_MIMO_dBm
+1,4,-82,-82,-82,0,0,,
+4,7,-72,-82,-82,3538,3538,11,15
+7,10,-82,-82,-82,0,0,,

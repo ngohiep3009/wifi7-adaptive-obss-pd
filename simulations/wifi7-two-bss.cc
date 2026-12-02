@@ -258,6 +258,8 @@ int main(int argc, char* argv[])
     double obssPd = -72.0;
     bool runtimeTest = false;
     bool phyTest = false;
+    double interval1 = 1.0;
+    double interval2 = 1.0;
 
     CommandLine cmd(__FILE__);
     cmd.AddValue("obssPd", "OBSS/PD threshold in dBm", obssPd);
@@ -267,7 +269,41 @@ int main(int argc, char* argv[])
     cmd.AddValue("phyTest",
                  "Enable PHY transmission monitoring",
                  phyTest);
+    cmd.AddValue("interval1",
+                 "UDP packet interval in BSS1 (ms)",
+                 interval1);
+
+    cmd.AddValue("interval2",
+                 "UDP packet interval in BSS2 (ms)",
+                 interval2);
+
     cmd.Parse(argc, argv);
+
+    NS_ABORT_MSG_IF(
+        !std::isfinite(interval1) ||
+        !std::isfinite(interval2) ||
+        interval1 <= 0 || interval2 <= 0,
+        "UDP intervals must be finite and positive");
+
+    std::cout << "\n===== OFFERED LOAD CONFIGURATION =====\n";
+
+    std::cout << "BSS1 interval: "
+              << interval1 << " ms\n";
+
+    std::cout << "BSS2 interval: "
+              << interval2 << " ms\n";
+
+    std::cout << "BSS1 offered load: "
+              << 24.576 / interval1 << " Mbps\n";
+
+    std::cout << "BSS2 offered load: "
+              << 24.576 / interval2 << " Mbps\n";
+
+    std::cout << "Total offered load: "
+              << 24.576 / interval1
+                 + 24.576 / interval2
+              << " Mbps\n";
+
     // =====================================================
     // 1. CREATE NODES
     // =====================================================
@@ -605,7 +641,10 @@ UdpClientHelper client(
         // One packet every 1 ms
         client.SetAttribute(
             "Interval",
-            TimeValue(MilliSeconds(1)));
+            TimeValue(
+            Seconds(
+                ((i < 3) ? interval1 : interval2)
+                / 1000.0)));
 
         // UDP payload size
         client.SetAttribute(

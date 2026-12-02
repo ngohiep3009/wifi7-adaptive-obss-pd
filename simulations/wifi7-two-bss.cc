@@ -1,3 +1,5 @@
+#include <fstream>
+#include <cmath>
 #include "ns3/core-module.h"
 #include "ns3/network-module.h"
 #include "ns3/internet-module.h"
@@ -157,16 +159,114 @@ PrintObssStats(NetDeviceContainer devices)
     }
 }
 
+
+// =====================================================
+// PHY TRANSMISSION MONITORING
+// =====================================================
+
+std::ofstream phyTraceFile;
+
+void
+PhyTransmissionCallback(uint32_t apId,
+                        Ptr<WifiNetDevice> device,
+                        WifiConstPsduMap psduMap,
+                        WifiTxVector txVector,
+                        double txPowerW)
+{
+    if (!phyTraceFile.is_open() || txPowerW <= 0)
+    {
+        return;
+    }
+
+    bool hasData = false;
+
+    for (const auto& entry : psduMap)
+    {
+        auto psdu = entry.second;
+
+        for (std::size_t i = 0; i < psdu->GetNMpdus(); i++)
+        {
+            if (psdu->GetHeader(i).IsData())
+            {
+                hasData = true;
+                break;
+            }
+        }
+
+        if (hasData)
+        {
+            break;
+        }
+    }
+
+    if (!hasData)
+    {
+        return;
+    }
+
+    auto modulationClass = txVector.GetModulationClass();
+
+    std::string modulation = "OTHER";
+
+    if (modulationClass == WIFI_MOD_CLASS_EHT)
+    {
+        modulation = "EHT";
+    }
+    else if (modulationClass == WIFI_MOD_CLASS_HE)
+    {
+        modulation = "HE";
+    }
+
+    auto mode = txVector.GetMode(psduMap.begin()->first);
+
+    int mcs = -1;
+
+    if (modulation == "HE" || modulation == "EHT")
+    {
+        mcs = static_cast<int>(mode.GetMcsValue());
+    }
+
+    DoubleValue threshold;
+
+    GetObssPdAlgorithm(device)->GetAttribute(
+        "ObssPdLevel", threshold);
+
+    double txPowerWithGainDbm =
+        10.0 * std::log10(txPowerW * 1000.0);
+
+    double txGain = device->GetPhy()->GetTxGain();
+
+    double txPowerDbm = txPowerWithGainDbm - txGain;
+
+    phyTraceFile
+        << Simulator::Now().GetSeconds() << ","
+        << apId << ","
+        << threshold.Get() << ","
+        << modulation << ","
+        << mode.GetUniqueName() << ","
+        << mcs << ","
+        << txVector.GetChannelWidth() << ","
+        << static_cast<int>(txVector.GetNssMax()) << ","
+        << txGain << ","
+        << txPowerDbm << ","
+        << txPowerWithGainDbm
+        << "\n";
+}
+
 int main(int argc, char* argv[])
 {
     double obssPd = -72.0;
     bool runtimeTest = false;
+    bool phyTest = false;
 
     CommandLine cmd(__FILE__);
     cmd.AddValue("obssPd", "OBSS/PD threshold in dBm", obssPd);
     cmd.AddValue("runtimeTest",
                  "Enable runtime OBSS/PD test",
                  runtimeTest);
+    cmd.AddValue("phyTest",
+                 "Enable PHY transmission monitoring",
+                 phyTest);
     cmd.Parse(argc, argv);
     // =====================================================
     // 1. CREATE NODES
@@ -603,9 +703,54 @@ if (runtimeTest)
         monitoredDevices);
 }
 
+
+// =====================================================
+// PHY VERIFICATION EXPERIMENT
+// =====================================================
+
+if (phyTest)
+{
+    phyTraceFile.open("wifi7-phy-trace.csv");
+
+    NS_ABORT_MSG_IF(!phyTraceFile.is_open(),
+                    "Cannot open PHY trace CSV");
+
+    phyTraceFile
+        << "Time_s,AP,OBSS_PD_dBm,Modulation,Mode,"
+        << "MCS,Width_MHz,NSS,TxGain_dB,"
+        << "TxPower_dBm,TxPowerWithGain_dBm\n";
+
+    auto device1 =
+        DynamicCast<WifiNetDevice>(apDevices1.Get(0));
+
+    auto device2 =
+        DynamicCast<WifiNetDevice>(apDevices2.Get(0));
+
+    bool connected1 =
+        device1->GetPhy()->TraceConnectWithoutContext(
+            "PhyTxPsduBegin",
+            MakeBoundCallback(
+                &PhyTransmissionCallback, 1u, device1));
+
+    bool connected2 =
+        device2->GetPhy()->TraceConnectWithoutContext(
+            "PhyTxPsduBegin",
+            MakeBoundCallback(
+                &PhyTransmissionCallback, 2u, device2));
+
+    NS_ABORT_MSG_IF(!connected1 || !connected2,
+                    "PHY trace connection failed");
+}
+
 Simulator::Stop(Seconds(11.0));
 
 Simulator::Run();
+
+    if (phyTraceFile.is_open())
+    {
+        phyTraceFile.close();
+    }
+
 
 monitor->CheckForLostPackets();
 monitor->SerializeToXmlFile(

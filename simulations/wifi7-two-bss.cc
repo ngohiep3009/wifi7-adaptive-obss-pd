@@ -1,4 +1,5 @@
 #include <fstream>
+#include <array>
 #include <cmath>
 #include "ns3/core-module.h"
 #include "ns3/network-module.h"
@@ -252,6 +253,109 @@ PhyTransmissionCallback(uint32_t apId,
         << txPowerWithGainDbm
         << "\n";
 }
+
+
+// =====================================================
+// PER-SECOND QOS MONITORING
+// =====================================================
+
+std::ofstream qosWindowFile;
+
+
+void
+RecordQosWindow(ApplicationContainer serverApps,
+                Ptr<FlowMonitor> monitor,
+                Ptr<Ipv4FlowClassifier> classifier,
+                std::array<uint64_t, 6> previousReceived,
+                std::array<uint32_t, 6> previousFlowRx,
+                std::array<int64_t, 6> previousDelayNs,
+                double windowStart)
+{
+    std::array<uint64_t, 6> currentReceived{};
+    std::array<uint32_t, 6> currentFlowRx{};
+    std::array<int64_t, 6> currentDelayNs{};
+
+    uint64_t bss1Received = 0, bss2Received = 0;
+    uint64_t bss1DelayNs = 0, bss2DelayNs = 0;
+    uint64_t bss1DelayPackets = 0, bss2DelayPackets = 0;
+
+    for (uint32_t i = 0; i < 6; i++)
+    {
+        Ptr<UdpServer> server = DynamicCast<UdpServer>(serverApps.Get(i));
+        NS_ABORT_MSG_IF(!server, "UDP server not found");
+
+        currentReceived[i] = server->GetReceived();
+        uint64_t delta = currentReceived[i] - previousReceived[i];
+
+        if (i < 3) bss1Received += delta;
+        else bss2Received += delta;
+    }
+
+    for (const auto& flow : monitor->GetFlowStats())
+    {
+        auto tuple = classifier->FindFlow(flow.first);
+
+        if (tuple.protocol != 17 ||
+            tuple.destinationPort < 9000 ||
+            tuple.destinationPort > 9005)
+            continue;
+
+        uint32_t index = tuple.destinationPort - 9000;
+        currentFlowRx[index] = flow.second.rxPackets;
+        currentDelayNs[index] = flow.second.delaySum.GetNanoSeconds();
+
+        uint32_t rxDelta = currentFlowRx[index] - previousFlowRx[index];
+        int64_t delayDelta = currentDelayNs[index] - previousDelayNs[index];
+
+        if (index < 3)
+        {
+            bss1DelayPackets += rxDelta;
+            bss1DelayNs += delayDelta;
+        }
+        else
+        {
+            bss2DelayPackets += rxDelta;
+            bss2DelayNs += delayDelta;
+        }
+    }
+
+    double bss1Goodput = bss1Received * 1024.0 * 8.0 / 1e6;
+    double bss2Goodput = bss2Received * 1024.0 * 8.0 / 1e6;
+
+    double bss1MeanDelayMs = bss1DelayPackets ?
+        static_cast<double>(bss1DelayNs) / bss1DelayPackets / 1e6 : 0.0;
+    double bss2MeanDelayMs = bss2DelayPackets ?
+        static_cast<double>(bss2DelayNs) / bss2DelayPackets / 1e6 : 0.0;
+
+    double windowEnd = windowStart + 1.0;
+
+    qosWindowFile << windowStart << "," << windowEnd << ","
+                  << bss1Received << "," << bss1Goodput << ","
+                  << bss1MeanDelayMs << ","
+                  << bss2Received << "," << bss2Goodput << ","
+                  << bss2MeanDelayMs << "\n";
+
+    std::cout << "[QoS Window " << windowStart << "-" << windowEnd << "s]"
+              << " BSS1: " << bss1Goodput << " Mbps, delay: "
+              << bss1MeanDelayMs << " ms"
+              << " | BSS2: " << bss2Goodput << " Mbps, delay: "
+              << bss2MeanDelayMs << " ms" << std::endl;
+
+    if (windowEnd < 11.0)
+    {
+        Simulator::Schedule(
+            Seconds(windowStart >= 10.0 ? 1.001 : 1.0),
+            &RecordQosWindow,
+            serverApps, monitor, classifier,
+            currentReceived, currentFlowRx, currentDelayNs,
+            windowEnd);
+    }
+    else
+    {
+        qosWindowFile.close();
+    }
+}
+
 
 int main(int argc, char* argv[])
 {
@@ -679,6 +783,40 @@ FlowMonitorHelper flowmonHelper;
 Ptr<FlowMonitor> monitor =
     flowmonHelper.InstallAll();
 
+// =====================================================
+// START PER-SECOND QOS MONITORING
+// =====================================================
+
+qosWindowFile.open("wifi7-qos-windows.csv");
+
+NS_ABORT_MSG_IF(!qosWindowFile.is_open(),
+                "Cannot open QoS window CSV");
+
+qosWindowFile
+    << "Window_start_s,Window_end_s,"
+    << "BSS1_rx_packets,BSS1_goodput_Mbps,"
+    << "BSS2_rx_packets,BSS2_goodput_Mbps\n";
+
+Ptr<Ipv4FlowClassifier> classifier =
+    DynamicCast<Ipv4FlowClassifier>(flowmonHelper.GetClassifier());
+
+NS_ABORT_MSG_IF(!classifier, "IPv4 flow classifier not found");
+
+std::array<uint64_t, 6> initialReceived{};
+std::array<uint32_t, 6> initialFlowRx{};
+std::array<int64_t, 6> initialDelayNs{};
+
+Simulator::Schedule(
+    Seconds(2.0),
+    &RecordQosWindow,
+    serverApps,
+    monitor,
+    classifier,
+    initialReceived,
+    initialFlowRx,
+    initialDelayNs,
+    1.0);
+
 
 // =====================================================
 // RUNTIME OBSS/PD EXPERIMENT
@@ -781,7 +919,7 @@ if (phyTest)
                     "PHY trace connection failed");
 }
 
-Simulator::Stop(Seconds(11.0));
+Simulator::Stop(Seconds(11.1));
 
 Simulator::Run();
 

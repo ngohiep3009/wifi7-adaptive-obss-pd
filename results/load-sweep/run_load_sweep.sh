@@ -5,7 +5,7 @@ set -o pipefail
 
 cd ~/wifi7-research/ns-3-dev
 
-RESULT_DIR=~/wifi7-research/results/load-sweep
+RESULT_DIR=~/wifi7-research/wifi7-adaptive-obss-pd/results/baseline-fixed-82
 
 mkdir -p "$RESULT_DIR"
 
@@ -30,6 +30,9 @@ do
 
     cp wifi7-flowmon.xml \
         "$RESULT_DIR/interval_${interval}.xml"
+
+    cp wifi7-qos-windows.csv \
+        "$RESULT_DIR/interval_${interval}_qos.csv"
 
     echo "Completed interval = $interval ms"
 done

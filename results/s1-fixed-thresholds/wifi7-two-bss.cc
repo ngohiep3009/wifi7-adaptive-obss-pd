@@ -1,0 +1,1001 @@
+#include <fstream>
+#include <array>
+#include <cmath>
+#include "ns3/core-module.h"
+#include "ns3/network-module.h"
+#include "ns3/internet-module.h"
+#include "ns3/wifi-module.h"
+#include "ns3/mobility-module.h"
+#include "ns3/applications-module.h"
+#include "ns3/flow-monitor-module.h"
+#include <iostream>
+
+using namespace ns3;
+// =====================================================
+// OBSS/PD RESET EVENT COUNTERS
+// =====================================================
+
+uint64_t obssResetBss1 = 0;
+uint64_t obssResetBss2 = 0;
+
+void
+ObssPdResetCallback(uint8_t bssColor,
+                    dBm_u rssiDbm,
+                    bool powerRestricted,
+                    dBm_u txPowerMaxDbmSiso,
+                    dBm_u txPowerMaxDbmMimo)
+{
+    if (bssColor == 1)
+    {
+        obssResetBss1++;
+    }
+    else if (bssColor == 2)
+    {
+        obssResetBss2++;
+    }
+}
+
+// =====================================================
+// RUNTIME OBSS/PD CONTROL
+// =====================================================
+
+Ptr<ObssPdAlgorithm>
+GetObssPdAlgorithm(Ptr<NetDevice> netDevice)
+{
+    Ptr<WifiNetDevice> device =
+        DynamicCast<WifiNetDevice>(netDevice);
+
+    NS_ABORT_MSG_IF(!device, "Wi-Fi device not found");
+
+    auto hePhy =
+        std::dynamic_pointer_cast<HePhy>(
+            device->GetPhy()->GetPhyEntity(WIFI_MOD_CLASS_HE));
+
+    NS_ABORT_MSG_IF(!hePhy, "HE PHY not found");
+
+    Ptr<ObssPdAlgorithm> algorithm =
+        hePhy->GetObssPdAlgorithm();
+
+    NS_ABORT_MSG_IF(!algorithm, "OBSS/PD algorithm not found");
+
+    return algorithm;
+}
+
+void
+ChangeObssPdLevel(Ptr<ObssPdAlgorithm> algorithm,
+                  double newLevel,
+                  uint32_t apId)
+{
+    NS_ABORT_MSG_IF(newLevel < -82.0 || newLevel > -62.0,
+                    "OBSS/PD level outside test range");
+
+    DoubleValue oldValue;
+    algorithm->GetAttribute("ObssPdLevel", oldValue);
+
+    algorithm->SetAttribute(
+        "ObssPdLevel", DoubleValue(newLevel));
+
+    DoubleValue currentValue;
+    algorithm->GetAttribute("ObssPdLevel", currentValue);
+
+    std::cout
+        << "[OBSS UPDATE] Time: "
+        << Simulator::Now().GetSeconds()
+        << " s | AP" << apId
+        << " | Old: " << oldValue.Get()
+        << " dBm | New: " << currentValue.Get()
+        << " dBm"
+        << std::endl;
+}
+
+
+// =====================================================
+// PER-DEVICE OBSS/PD MONITORING
+// =====================================================
+
+struct ObssDeviceStats
+{
+    uint64_t resets = 0;
+    uint64_t restricted = 0;
+    double lastSiso = 0;
+    double lastMimo = 0;
+};
+
+ObssDeviceStats deviceStats[8];
+
+void
+DeviceResetCallback(uint32_t deviceId,
+                    uint8_t bssColor,
+                    dBm_u rssiDbm,
+                    bool powerRestricted,
+                    dBm_u txPowerMaxDbmSiso,
+                    dBm_u txPowerMaxDbmMimo)
+{
+    auto& stats = deviceStats[deviceId];
+
+    stats.resets++;
+
+    if (powerRestricted)
+    {
+        stats.restricted++;
+        stats.lastSiso = txPowerMaxDbmSiso;
+        stats.lastMimo = txPowerMaxDbmMimo;
+    }
+}
+
+void
+PrintObssStats(NetDeviceContainer devices)
+{
+    std::cout
+        << "\n===== OBSS/PD SNAPSHOT AT "
+        << Simulator::Now().GetSeconds()
+        << " s =====\n";
+
+    for (uint32_t i = 0; i < devices.GetN(); i++)
+    {
+        auto algorithm = GetObssPdAlgorithm(devices.Get(i));
+
+        DoubleValue level;
+        algorithm->GetAttribute("ObssPdLevel", level);
+
+        auto& stats = deviceStats[i];
+
+        std::cout
+            << "Device " << i
+            << " | Threshold: " << level.Get()
+            << " dBm | Resets: " << stats.resets
+            << " | Restricted: " << stats.restricted;
+
+        if (stats.restricted > 0)
+        {
+            std::cout
+                << " | Max SISO: " << stats.lastSiso
+                << " dBm | Max MIMO: " << stats.lastMimo
+                << " dBm";
+        }
+
+        std::cout << std::endl;
+
+        stats = ObssDeviceStats{};
+    }
+}
+
+
+// =====================================================
+// PHY TRANSMISSION MONITORING
+// =====================================================
+
+std::ofstream phyTraceFile;
+
+void
+PhyTransmissionCallback(uint32_t apId,
+                        Ptr<WifiNetDevice> device,
+                        WifiConstPsduMap psduMap,
+                        WifiTxVector txVector,
+                        double txPowerW)
+{
+    if (!phyTraceFile.is_open() || txPowerW <= 0)
+    {
+        return;
+    }
+
+    bool hasData = false;
+
+    for (const auto& entry : psduMap)
+    {
+        auto psdu = entry.second;
+
+        for (std::size_t i = 0; i < psdu->GetNMpdus(); i++)
+        {
+            if (psdu->GetHeader(i).IsData())
+            {
+                hasData = true;
+                break;
+            }
+        }
+
+        if (hasData)
+        {
+            break;
+        }
+    }
+
+    if (!hasData)
+    {
+        return;
+    }
+
+    auto modulationClass = txVector.GetModulationClass();
+
+    std::string modulation = "OTHER";
+
+    if (modulationClass == WIFI_MOD_CLASS_EHT)
+    {
+        modulation = "EHT";
+    }
+    else if (modulationClass == WIFI_MOD_CLASS_HE)
+    {
+        modulation = "HE";
+    }
+
+    auto mode = txVector.GetMode(psduMap.begin()->first);
+
+    int mcs = -1;
+
+    if (modulation == "HE" || modulation == "EHT")
+    {
+        mcs = static_cast<int>(mode.GetMcsValue());
+    }
+
+    DoubleValue threshold;
+
+    GetObssPdAlgorithm(device)->GetAttribute(
+        "ObssPdLevel", threshold);
+
+    double txPowerWithGainDbm =
+        10.0 * std::log10(txPowerW * 1000.0);
+
+    double txGain = device->GetPhy()->GetTxGain();
+
+    double txPowerDbm = txPowerWithGainDbm - txGain;
+
+    phyTraceFile
+        << Simulator::Now().GetSeconds() << ","
+        << apId << ","
+        << threshold.Get() << ","
+        << modulation << ","
+        << mode.GetUniqueName() << ","
+        << mcs << ","
+        << txVector.GetChannelWidth() << ","
+        << static_cast<int>(txVector.GetNssMax()) << ","
+        << txGain << ","
+        << txPowerDbm << ","
+        << txPowerWithGainDbm
+        << "\n";
+}
+
+
+// =====================================================
+// PER-SECOND QOS MONITORING
+// =====================================================
+
+std::ofstream qosWindowFile;
+
+
+void
+RecordQosWindow(ApplicationContainer serverApps,
+                Ptr<FlowMonitor> monitor,
+                Ptr<Ipv4FlowClassifier> classifier,
+                std::array<uint64_t, 6> previousReceived,
+                std::array<uint32_t, 6> previousFlowRx,
+                std::array<int64_t, 6> previousDelayNs,
+                double windowStart)
+{
+    std::array<uint64_t, 6> currentReceived{};
+    std::array<uint32_t, 6> currentFlowRx{};
+    std::array<int64_t, 6> currentDelayNs{};
+
+    uint64_t bss1Received = 0, bss2Received = 0;
+    uint64_t bss1DelayNs = 0, bss2DelayNs = 0;
+    uint64_t bss1DelayPackets = 0, bss2DelayPackets = 0;
+
+    for (uint32_t i = 0; i < 6; i++)
+    {
+        Ptr<UdpServer> server = DynamicCast<UdpServer>(serverApps.Get(i));
+        NS_ABORT_MSG_IF(!server, "UDP server not found");
+
+        currentReceived[i] = server->GetReceived();
+        uint64_t delta = currentReceived[i] - previousReceived[i];
+
+        if (i < 3) bss1Received += delta;
+        else bss2Received += delta;
+    }
+
+    for (const auto& flow : monitor->GetFlowStats())
+    {
+        auto tuple = classifier->FindFlow(flow.first);
+
+        if (tuple.protocol != 17 ||
+            tuple.destinationPort < 9000 ||
+            tuple.destinationPort > 9005)
+            continue;
+
+        uint32_t index = tuple.destinationPort - 9000;
+        currentFlowRx[index] = flow.second.rxPackets;
+        currentDelayNs[index] = flow.second.delaySum.GetNanoSeconds();
+
+        uint32_t rxDelta = currentFlowRx[index] - previousFlowRx[index];
+        int64_t delayDelta = currentDelayNs[index] - previousDelayNs[index];
+
+        if (index < 3)
+        {
+            bss1DelayPackets += rxDelta;
+            bss1DelayNs += delayDelta;
+        }
+        else
+        {
+            bss2DelayPackets += rxDelta;
+            bss2DelayNs += delayDelta;
+        }
+    }
+
+    double bss1Goodput = bss1Received * 1024.0 * 8.0 / 1e6;
+    double bss2Goodput = bss2Received * 1024.0 * 8.0 / 1e6;
+
+    double bss1MeanDelayMs = bss1DelayPackets ?
+        static_cast<double>(bss1DelayNs) / bss1DelayPackets / 1e6 : 0.0;
+    double bss2MeanDelayMs = bss2DelayPackets ?
+        static_cast<double>(bss2DelayNs) / bss2DelayPackets / 1e6 : 0.0;
+
+    double windowEnd = windowStart + 1.0;
+
+    qosWindowFile << windowStart << "," << windowEnd << ","
+                  << bss1Received << "," << bss1Goodput << ","
+                  << bss1MeanDelayMs << ","
+                  << bss2Received << "," << bss2Goodput << ","
+                  << bss2MeanDelayMs << "\n";
+
+    std::cout << "[QoS Window " << windowStart << "-" << windowEnd << "s]"
+              << " BSS1: " << bss1Goodput << " Mbps, delay: "
+              << bss1MeanDelayMs << " ms"
+              << " | BSS2: " << bss2Goodput << " Mbps, delay: "
+              << bss2MeanDelayMs << " ms" << std::endl;
+
+    if (windowEnd < 11.0)
+    {
+        Simulator::Schedule(
+            Seconds(windowStart >= 10.0 ? 1.001 : 1.0),
+            &RecordQosWindow,
+            serverApps, monitor, classifier,
+            currentReceived, currentFlowRx, currentDelayNs,
+            windowEnd);
+    }
+    else
+    {
+        qosWindowFile.close();
+    }
+}
+
+
+int main(int argc, char* argv[])
+{
+    double obssPd = -82.0;
+    bool runtimeTest = false;
+    bool phyTest = false;
+    double interval1 = 1.0;
+    double interval2 = 1.0;
+
+    CommandLine cmd(__FILE__);
+    cmd.AddValue("obssPd", "OBSS/PD threshold in dBm", obssPd);
+    cmd.AddValue("runtimeTest",
+                 "Enable runtime OBSS/PD test",
+                 runtimeTest);
+    cmd.AddValue("phyTest",
+                 "Enable PHY transmission monitoring",
+                 phyTest);
+    cmd.AddValue("interval1",
+                 "UDP packet interval in BSS1 (ms)",
+                 interval1);
+
+    cmd.AddValue("interval2",
+                 "UDP packet interval in BSS2 (ms)",
+                 interval2);
+
+    cmd.Parse(argc, argv);
+
+    NS_ABORT_MSG_IF(
+        !std::isfinite(interval1) ||
+        !std::isfinite(interval2) ||
+        interval1 <= 0 || interval2 <= 0,
+        "UDP intervals must be finite and positive");
+
+    std::cout << "\n===== OFFERED LOAD CONFIGURATION =====\n";
+
+    std::cout << "BSS1 interval: "
+              << interval1 << " ms\n";
+
+    std::cout << "BSS2 interval: "
+              << interval2 << " ms\n";
+
+    std::cout << "BSS1 offered load: "
+              << 24.576 / interval1 << " Mbps\n";
+
+    std::cout << "BSS2 offered load: "
+              << 24.576 / interval2 << " Mbps\n";
+
+    std::cout << "Total offered load: "
+              << 24.576 / interval1
+                 + 24.576 / interval2
+              << " Mbps\n";
+
+    // =====================================================
+    // 1. CREATE NODES
+    // =====================================================
+
+    NodeContainer apNodes;
+    apNodes.Create(2);
+
+    NodeContainer staNodes1;
+    staNodes1.Create(3);
+
+    NodeContainer staNodes2;
+    staNodes2.Create(3);
+
+    // =====================================================
+    // 2. CONFIGURE WI-FI 7 AND OBSS/PD
+    // =====================================================
+
+    WifiHelper wifi;
+
+    wifi.SetStandard(WIFI_STANDARD_80211be);
+
+        wifi.SetObssPdAlgorithm(
+        "ns3::ConstantObssPdAlgorithm",
+        "ObssPdLevel", DoubleValue(obssPd));
+
+    WifiMacHelper mac;
+
+    YansWifiChannelHelper channel =
+        YansWifiChannelHelper::Default();
+
+    YansWifiPhyHelper phy;
+
+    // All devices share the same wireless channel
+    phy.SetChannel(channel.Create());
+
+    phy.Set(
+        "ChannelSettings",
+        StringValue("{36, 20, BAND_5GHZ, 0}"));
+
+    // =====================================================
+    // 3. CONFIGURE SSIDs
+    // =====================================================
+
+    Ssid ssid1 = Ssid("BSS-1");
+    Ssid ssid2 = Ssid("BSS-2");
+
+    // =====================================================
+    // 4. INSTALL STA DEVICES
+    // =====================================================
+
+    mac.SetType(
+        "ns3::StaWifiMac",
+        "Ssid", SsidValue(ssid1));
+
+    NetDeviceContainer staDevices1 =
+        wifi.Install(phy, mac, staNodes1);
+
+    mac.SetType(
+        "ns3::StaWifiMac",
+        "Ssid", SsidValue(ssid2));
+
+    NetDeviceContainer staDevices2 =
+        wifi.Install(phy, mac, staNodes2);
+
+    // =====================================================
+    // 5. INSTALL AP DEVICES
+    // =====================================================
+
+    mac.SetType(
+        "ns3::ApWifiMac",
+        "Ssid", SsidValue(ssid1));
+
+    NetDeviceContainer apDevices1 =
+        wifi.Install(phy, mac, apNodes.Get(0));
+
+    mac.SetType(
+        "ns3::ApWifiMac",
+        "Ssid", SsidValue(ssid2));
+
+    NetDeviceContainer apDevices2 =
+        wifi.Install(phy, mac, apNodes.Get(1));
+
+    // =====================================================
+    // 6. CONFIGURE BSS COLORING
+    // =====================================================
+
+    auto SetBssColor = [](NetDeviceContainer devices,
+                          uint8_t color)
+    {
+        for (uint32_t i = 0; i < devices.GetN(); i++)
+        {
+            Ptr<WifiNetDevice> device =
+                DynamicCast<WifiNetDevice>(
+                    devices.Get(i));
+
+            NS_ABORT_MSG_IF(
+                !device,
+                "Wi-Fi device not found");
+
+            Ptr<HeConfiguration> heConfig =
+                device->GetHeConfiguration();
+
+            NS_ABORT_MSG_IF(
+                !heConfig,
+                "HE configuration not found");
+
+            heConfig->m_bssColor = color;
+        }
+    };
+
+    // BSS 1: Color = 1
+    SetBssColor(apDevices1, 1);
+    SetBssColor(staDevices1, 1);
+
+    // BSS 2: Color = 2
+    SetBssColor(apDevices2, 2);
+    SetBssColor(staDevices2, 2);
+
+// Verify BSS Color configuration
+auto CheckBssColor = [](NetDeviceContainer devices,
+                        uint8_t expectedColor)
+{
+    for (uint32_t i = 0; i < devices.GetN(); i++)
+    {
+        Ptr<WifiNetDevice> device =
+            DynamicCast<WifiNetDevice>(devices.Get(i));
+
+        Ptr<HeConfiguration> heConfig =
+            device->GetHeConfiguration();
+
+        NS_ABORT_MSG_IF(
+            !heConfig,
+            "HE configuration not found");
+
+        uint8_t actualColor = heConfig->m_bssColor;
+
+        NS_ABORT_MSG_IF(
+            actualColor != expectedColor,
+            "Incorrect BSS Color");
+
+        std::cout
+            << "Node " << device->GetNode()->GetId()
+            << " | BSS Color: "
+            << static_cast<uint32_t>(actualColor)
+            << std::endl;
+    }
+};
+
+CheckBssColor(apDevices1, 1);
+CheckBssColor(staDevices1, 1);
+
+CheckBssColor(apDevices2, 2);
+CheckBssColor(staDevices2, 2);
+
+    std::cout << "BSS 1 Color: 1" << std::endl;
+    std::cout << "BSS 2 Color: 2" << std::endl;
+
+// =====================================================
+// CONNECT OBSS/PD RESET TRACE
+// =====================================================
+
+auto ConnectObssPdTrace = [](NetDeviceContainer devices)
+{
+    for (uint32_t i = 0; i < devices.GetN(); i++)
+    {
+        Ptr<WifiNetDevice> device =
+            DynamicCast<WifiNetDevice>(devices.Get(i));
+
+        NS_ABORT_MSG_IF(!device, "Wi-Fi device not found");
+
+Ptr<WifiPhy> wifiPhy = device->GetPhy();
+
+auto hePhy =
+    std::dynamic_pointer_cast<HePhy>(
+        wifiPhy->GetPhyEntity(WIFI_MOD_CLASS_HE));
+
+NS_ABORT_MSG_IF(!hePhy, "HE PHY not found");
+
+Ptr<ObssPdAlgorithm> algorithm =
+    hePhy->GetObssPdAlgorithm();
+
+        NS_ABORT_MSG_IF(!algorithm, "OBSS/PD algorithm not found");
+
+        algorithm->TraceConnectWithoutContext(
+            "Reset",
+            MakeCallback(&ObssPdResetCallback));
+    }
+};
+
+ConnectObssPdTrace(apDevices1);
+ConnectObssPdTrace(staDevices1);
+
+ConnectObssPdTrace(apDevices2);
+ConnectObssPdTrace(staDevices2);
+    // =====================================================
+    // 7. VERIFY SHARED WIRELESS CHANNEL
+    // =====================================================
+
+    Ptr<WifiNetDevice> ap1 =
+        DynamicCast<WifiNetDevice>(
+            apDevices1.Get(0));
+
+    Ptr<WifiNetDevice> ap2 =
+        DynamicCast<WifiNetDevice>(
+            apDevices2.Get(0));
+
+    Ptr<YansWifiPhy> phy1 =
+        DynamicCast<YansWifiPhy>(
+            ap1->GetPhy(0));
+
+    Ptr<YansWifiPhy> phy2 =
+        DynamicCast<YansWifiPhy>(
+            ap2->GetPhy(0));
+
+    NS_ABORT_MSG_IF(
+        !phy1 || !phy2,
+        "AP PHY is not YansWifiPhy");
+
+    bool sharedChannel =
+        (phy1->GetChannel() == phy2->GetChannel());
+
+    std::cout
+        << "AP1 and AP2 share channel: "
+        << (sharedChannel ? "YES" : "NO")
+        << std::endl;
+
+    NS_ABORT_MSG_IF(
+        !sharedChannel,
+        "APs are not sharing the same channel");
+
+    // =====================================================
+    // 8. CONFIGURE MOBILITY
+    // =====================================================
+
+    NodeContainer allNodes;
+
+    allNodes.Add(apNodes);
+    allNodes.Add(staNodes1);
+    allNodes.Add(staNodes2);
+
+    MobilityHelper mobility;
+
+    Ptr<ListPositionAllocator> positions =
+        CreateObject<ListPositionAllocator>();
+
+    // AP positions
+    positions->Add(Vector(0, 0, 0));
+    positions->Add(Vector(35, 0, 0));
+
+    // BSS 1 stations
+    positions->Add(Vector(2, 0, 0));
+    positions->Add(Vector(4, 3, 0));
+    positions->Add(Vector(7, -2, 0));
+
+    // BSS 2 stations
+    positions->Add(Vector(33, 0, 0));
+    positions->Add(Vector(38, 3, 0));
+    positions->Add(Vector(42, -2, 0));
+
+    mobility.SetPositionAllocator(positions);
+
+    mobility.SetMobilityModel(
+        "ns3::ConstantPositionMobilityModel");
+
+    mobility.Install(allNodes);
+
+    // =====================================================
+    // 9. INSTALL INTERNET STACK
+    // =====================================================
+
+    InternetStackHelper internet;
+
+    internet.Install(allNodes);
+// =====================================================
+// 10. ASSIGN IP ADDRESSES FOR TWO BSS
+// =====================================================
+
+Ipv4AddressHelper address;
+
+// BSS 1: 10.1.1.0/24
+NetDeviceContainer bss1Devices;
+bss1Devices.Add(apDevices1);
+bss1Devices.Add(staDevices1);
+
+address.SetBase("10.1.1.0", "255.255.255.0");
+
+Ipv4InterfaceContainer interfaces1 =
+    address.Assign(bss1Devices);
+
+// BSS 2: 10.1.2.0/24
+NetDeviceContainer bss2Devices;
+bss2Devices.Add(apDevices2);
+bss2Devices.Add(staDevices2);
+
+address.SetBase("10.1.2.0", "255.255.255.0");
+
+Ipv4InterfaceContainer interfaces2 =
+    address.Assign(bss2Devices);
+
+    // =====================================================
+    // 11. CONFIGURE UDP DOWNLINK TRAFFIC
+    // =====================================================
+
+    ApplicationContainer serverApps;
+    ApplicationContainer clientApps;
+
+    uint16_t port = 9000;
+
+    for (uint32_t i = 0; i < 6; i++)
+    {
+
+        UdpServerHelper server(port + i);
+
+        Ptr<Node> staNode =
+            (i < 3)
+                ? staNodes1.Get(i)
+                : staNodes2.Get(i - 3);
+
+        serverApps.Add(
+            server.Install(staNode));
+
+Ipv4Address destinationAddress =
+    (i < 3)
+        ? interfaces1.GetAddress(i + 1)
+        : interfaces2.GetAddress(i - 2);
+
+UdpClientHelper client(
+    destinationAddress,
+    port + i);
+
+        client.SetAttribute(
+            "MaxPackets",
+            UintegerValue(1000000));
+
+        // One packet every 1 ms
+        client.SetAttribute(
+            "Interval",
+            TimeValue(
+            Seconds(
+                ((i < 3) ? interval1 : interval2)
+                / 1000.0)));
+
+        // UDP payload size
+        client.SetAttribute(
+            "PacketSize",
+            UintegerValue(1024));
+
+        Ptr<Node> apNode =
+            (i < 3)
+                ? apNodes.Get(0)
+                : apNodes.Get(1);
+
+        clientApps.Add(
+            client.Install(apNode));
+    }
+
+    // =====================================================
+    // 11. APPLICATION START / STOP TIMES
+    // =====================================================
+
+    serverApps.Start(Seconds(0.5));
+    serverApps.Stop(Seconds(11.0));
+
+    clientApps.Start(Seconds(1.0));
+    clientApps.Stop(Seconds(10.0));
+
+     // =====================================================
+// 12. INSTALL FLOW MONITOR AND RUN SIMULATION
+// =====================================================
+
+FlowMonitorHelper flowmonHelper;
+
+Ptr<FlowMonitor> monitor =
+    flowmonHelper.InstallAll();
+
+// =====================================================
+// START PER-SECOND QOS MONITORING
+// =====================================================
+
+qosWindowFile.open("wifi7-qos-windows.csv");
+
+NS_ABORT_MSG_IF(!qosWindowFile.is_open(),
+                "Cannot open QoS window CSV");
+
+qosWindowFile
+    << "Window_start_s,Window_end_s,"
+    << "BSS1_rx_packets,BSS1_goodput_Mbps,"
+    << "BSS2_rx_packets,BSS2_goodput_Mbps\n";
+
+Ptr<Ipv4FlowClassifier> classifier =
+    DynamicCast<Ipv4FlowClassifier>(flowmonHelper.GetClassifier());
+
+NS_ABORT_MSG_IF(!classifier, "IPv4 flow classifier not found");
+
+std::array<uint64_t, 6> initialReceived{};
+std::array<uint32_t, 6> initialFlowRx{};
+std::array<int64_t, 6> initialDelayNs{};
+
+Simulator::Schedule(
+    Seconds(2.0),
+    &RecordQosWindow,
+    serverApps,
+    monitor,
+    classifier,
+    initialReceived,
+    initialFlowRx,
+    initialDelayNs,
+    1.0);
+
+
+// =====================================================
+// RUNTIME OBSS/PD EXPERIMENT
+// =====================================================
+
+if (runtimeTest)
+{
+    NetDeviceContainer monitoredDevices;
+
+    monitoredDevices.Add(apDevices1);
+    monitoredDevices.Add(apDevices2);
+    monitoredDevices.Add(staDevices1);
+    monitoredDevices.Add(staDevices2);
+
+    for (uint32_t i = 0; i < monitoredDevices.GetN(); i++)
+    {
+        auto algorithm =
+            GetObssPdAlgorithm(monitoredDevices.Get(i));
+
+        algorithm->SetAttribute(
+            "ObssPdLevel", DoubleValue(-82.0));
+
+        bool connected = algorithm->TraceConnectWithoutContext(
+            "Reset",
+            MakeBoundCallback(&DeviceResetCallback, i));
+
+        NS_ABORT_MSG_IF(!connected, "Reset trace connection failed");
+    }
+
+    auto ap1Algorithm =
+        GetObssPdAlgorithm(apDevices1.Get(0));
+
+    Simulator::Schedule(
+        Seconds(1.0),
+        &PrintObssStats,
+        monitoredDevices);
+
+    Simulator::Schedule(
+        Seconds(4.0),
+        &PrintObssStats,
+        monitoredDevices);
+
+    Simulator::Schedule(
+        Seconds(4.0),
+        &ChangeObssPdLevel,
+        ap1Algorithm, -72.0, 1u);
+
+    Simulator::Schedule(
+        Seconds(7.0),
+        &PrintObssStats,
+        monitoredDevices);
+
+    Simulator::Schedule(
+        Seconds(7.0),
+        &ChangeObssPdLevel,
+        ap1Algorithm, -82.0, 1u);
+
+    Simulator::Schedule(
+        Seconds(10.0),
+        &PrintObssStats,
+        monitoredDevices);
+}
+
+
+// =====================================================
+// PHY VERIFICATION EXPERIMENT
+// =====================================================
+
+if (phyTest)
+{
+    phyTraceFile.open("wifi7-phy-trace.csv");
+
+    NS_ABORT_MSG_IF(!phyTraceFile.is_open(),
+                    "Cannot open PHY trace CSV");
+
+    phyTraceFile
+        << "Time_s,AP,OBSS_PD_dBm,Modulation,Mode,"
+        << "MCS,Width_MHz,NSS,TxGain_dB,"
+        << "TxPower_dBm,TxPowerWithGain_dBm\n";
+
+    auto device1 =
+        DynamicCast<WifiNetDevice>(apDevices1.Get(0));
+
+    auto device2 =
+        DynamicCast<WifiNetDevice>(apDevices2.Get(0));
+
+    bool connected1 =
+        device1->GetPhy()->TraceConnectWithoutContext(
+            "PhyTxPsduBegin",
+            MakeBoundCallback(
+                &PhyTransmissionCallback, 1u, device1));
+
+    bool connected2 =
+        device2->GetPhy()->TraceConnectWithoutContext(
+            "PhyTxPsduBegin",
+            MakeBoundCallback(
+                &PhyTransmissionCallback, 2u, device2));
+
+    NS_ABORT_MSG_IF(!connected1 || !connected2,
+                    "PHY trace connection failed");
+}
+
+Simulator::Stop(Seconds(11.1));
+
+Simulator::Run();
+
+    if (phyTraceFile.is_open())
+    {
+        phyTraceFile.close();
+    }
+
+
+monitor->CheckForLostPackets();
+monitor->SerializeToXmlFile(
+    "wifi7-flowmon.xml",
+    true,
+    true);
+    // =====================================================
+    // 13. PRINT SIMULATION RESULTS
+    // =====================================================
+
+    std::cout
+        << "\n===== WIFI 7 SIMULATION RESULTS =====\n";
+
+    uint64_t totalReceived = 0;
+
+    for (uint32_t i = 0; i < 6; i++)
+    {
+        Ptr<UdpServer> server =
+            DynamicCast<UdpServer>(
+                serverApps.Get(i));
+
+        uint64_t received =
+            server->GetReceived();
+
+        totalReceived += received;
+
+        double throughput =
+            received * 1024.0 * 8.0 / 9.0 / 1e6;
+
+        std::cout
+            << "STA " << i + 1
+            << " | Received: " << received
+            << " packets"
+            << " | Throughput: "
+            << throughput
+            << " Mbps"
+            << std::endl;
+    }
+
+    double totalThroughput =
+        totalReceived * 1024.0 * 8.0 / 9.0 / 1e6;
+
+    std::cout
+        << "\nTotal received packets: "
+        << totalReceived
+        << std::endl;
+
+    std::cout
+        << "Total throughput: "
+        << totalThroughput
+        << " Mbps"
+        << std::endl;
+std::cout << "\n===== OBSS/PD STATISTICS =====\n";
+
+std::cout << "BSS 1 reset events: "
+          << obssResetBss1 << "\n";
+
+std::cout << "BSS 2 reset events: "
+          << obssResetBss2 << "\n";
+
+std::cout << "Total OBSS/PD reset events: "
+          << obssResetBss1 + obssResetBss2
+          << "\n";
+    // =====================================================
+    // 14. CLEAN UP
+    // =====================================================
+
+    Simulator::Destroy();
+
+    return 0;
+}

@@ -1,0 +1,48 @@
+[0/2] Re-checking globbed directories...
+ninja: no work to do.
+[0/2] Re-checking globbed directories...
+ninja: no work to do.
+
+===== OFFERED LOAD CONFIGURATION =====
+BSS1 interval: 0.25 ms
+BSS2 interval: 0.25 ms
+BSS1 offered load: 98.304 Mbps
+BSS2 offered load: 98.304 Mbps
+Total offered load: 196.608 Mbps
+Node 0 | BSS Color: 1
+Node 2 | BSS Color: 1
+Node 3 | BSS Color: 1
+Node 4 | BSS Color: 1
+Node 1 | BSS Color: 2
+Node 5 | BSS Color: 2
+Node 6 | BSS Color: 2
+Node 7 | BSS Color: 2
+BSS 1 Color: 1
+BSS 2 Color: 2
+AP1 and AP2 share channel: YES
+[QoS Window 1-2s] BSS1: 69.7876 Mbps, delay: 107.441 ms | BSS2: 42.5329 Mbps, delay: 355.104 ms
+[QoS Window 2-3s] BSS1: 63.4716 Mbps, delay: 457.364 ms | BSS2: 53.2152 Mbps, delay: 760.365 ms
+[QoS Window 3-4s] BSS1: 57.2703 Mbps, delay: 794.607 ms | BSS2: 57.3932 Mbps, delay: 916.135 ms
+[QoS Window 4-5s] BSS1: 65.6507 Mbps, delay: 908.477 ms | BSS2: 51.0362 Mbps, delay: 924.97 ms
+[QoS Window 5-6s] BSS1: 60.588 Mbps, delay: 912.757 ms | BSS2: 56.8197 Mbps, delay: 917.585 ms
+[QoS Window 6-7s] BSS1: 57.4751 Mbps, delay: 916.504 ms | BSS2: 58.2697 Mbps, delay: 914.912 ms
+[QoS Window 7-8s] BSS1: 60.162 Mbps, delay: 912.871 ms | BSS2: 55.6728 Mbps, delay: 919.569 ms
+[QoS Window 8-9s] BSS1: 58.7284 Mbps, delay: 915.685 ms | BSS2: 57.1146 Mbps, delay: 914.937 ms
+[QoS Window 9-10s] BSS1: 61.3171 Mbps, delay: 910.61 ms | BSS2: 56.4183 Mbps, delay: 918.698 ms
+[QoS Window 10-11s] BSS1: 63.701 Mbps, delay: 1032.58 ms | BSS2: 49.193 Mbps, delay: 1089.81 ms
+
+===== WIFI 7 SIMULATION RESULTS =====
+STA 1 | Received: 25118 packets | Throughput: 22.863 Mbps
+STA 2 | Received: 25162 packets | Throughput: 22.903 Mbps
+STA 3 | Received: 25178 packets | Throughput: 22.9176 Mbps
+STA 4 | Received: 21956 packets | Throughput: 19.9848 Mbps
+STA 5 | Received: 21932 packets | Throughput: 19.963 Mbps
+STA 6 | Received: 21745 packets | Throughput: 19.7928 Mbps
+
+Total received packets: 141091
+Total throughput: 128.424 Mbps
+
+===== OBSS/PD STATISTICS =====
+BSS 1 reset events: 13
+BSS 2 reset events: 2571
+Total OBSS/PD reset events: 2584

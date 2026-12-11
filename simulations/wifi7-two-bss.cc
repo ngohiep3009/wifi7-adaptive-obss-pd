@@ -359,7 +359,7 @@ RecordQosWindow(ApplicationContainer serverApps,
 
 int main(int argc, char* argv[])
 {
-    double obssPd = -72.0;
+    double obssPd = -82.0;
     bool runtimeTest = false;
     bool phyTest = false;
     double interval1 = 1.0;
@@ -795,7 +795,9 @@ NS_ABORT_MSG_IF(!qosWindowFile.is_open(),
 qosWindowFile
     << "Window_start_s,Window_end_s,"
     << "BSS1_rx_packets,BSS1_goodput_Mbps,"
-    << "BSS2_rx_packets,BSS2_goodput_Mbps\n";
+    << "BSS1_mean_delay_ms,"
+    << "BSS2_rx_packets,BSS2_goodput_Mbps,"
+    << "BSS2_mean_delay_ms\n";
 
 Ptr<Ipv4FlowClassifier> classifier =
     DynamicCast<Ipv4FlowClassifier>(flowmonHelper.GetClassifier());

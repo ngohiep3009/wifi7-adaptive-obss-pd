@@ -1,0 +1,48 @@
+[0/2] Re-checking globbed directories...
+ninja: no work to do.
+[0/2] Re-checking globbed directories...
+ninja: no work to do.
+
+===== OFFERED LOAD CONFIGURATION =====
+BSS1 interval: 4 ms
+BSS2 interval: 4 ms
+BSS1 offered load: 6.144 Mbps
+BSS2 offered load: 6.144 Mbps
+Total offered load: 12.288 Mbps
+Node 0 | BSS Color: 1
+Node 2 | BSS Color: 1
+Node 3 | BSS Color: 1
+Node 4 | BSS Color: 1
+Node 1 | BSS Color: 2
+Node 5 | BSS Color: 2
+Node 6 | BSS Color: 2
+Node 7 | BSS Color: 2
+BSS 1 Color: 1
+BSS 2 Color: 2
+AP1 and AP2 share channel: YES
+[QoS Window 1-2s] BSS1: 6.144 Mbps, delay: 1.10357 ms | BSS2: 6.144 Mbps, delay: 1.06973 ms
+[QoS Window 2-3s] BSS1: 6.144 Mbps, delay: 0.991802 ms | BSS2: 6.144 Mbps, delay: 1.07852 ms
+[QoS Window 3-4s] BSS1: 6.144 Mbps, delay: 0.926017 ms | BSS2: 6.144 Mbps, delay: 1.06403 ms
+[QoS Window 4-5s] BSS1: 6.144 Mbps, delay: 0.900192 ms | BSS2: 6.144 Mbps, delay: 1.0768 ms
+[QoS Window 5-6s] BSS1: 6.144 Mbps, delay: 1.01659 ms | BSS2: 6.144 Mbps, delay: 1.04864 ms
+[QoS Window 6-7s] BSS1: 6.144 Mbps, delay: 1.02644 ms | BSS2: 6.144 Mbps, delay: 1.09709 ms
+[QoS Window 7-8s] BSS1: 6.144 Mbps, delay: 0.955991 ms | BSS2: 6.144 Mbps, delay: 1.16847 ms
+[QoS Window 8-9s] BSS1: 6.144 Mbps, delay: 1.13317 ms | BSS2: 6.144 Mbps, delay: 1.06773 ms
+[QoS Window 9-10s] BSS1: 6.144 Mbps, delay: 1.02858 ms | BSS2: 6.144 Mbps, delay: 1.03459 ms
+[QoS Window 10-11s] BSS1: 0 Mbps, delay: 0 ms | BSS2: 0 Mbps, delay: 0 ms
+
+===== WIFI 7 SIMULATION RESULTS =====
+STA 1 | Received: 2250 packets | Throughput: 2.048 Mbps
+STA 2 | Received: 2250 packets | Throughput: 2.048 Mbps
+STA 3 | Received: 2250 packets | Throughput: 2.048 Mbps
+STA 4 | Received: 2250 packets | Throughput: 2.048 Mbps
+STA 5 | Received: 2250 packets | Throughput: 2.048 Mbps
+STA 6 | Received: 2250 packets | Throughput: 2.048 Mbps
+
+Total received packets: 13500
+Total throughput: 12.288 Mbps
+
+===== OBSS/PD STATISTICS =====
+BSS 1 reset events: 19636
+BSS 2 reset events: 20860
+Total OBSS/PD reset events: 40496

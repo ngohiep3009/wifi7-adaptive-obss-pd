@@ -1,5 +1,7 @@
 #include <fstream>
 #include <array>
+#include <algorithm>
+#include <string>
 #include <cmath>
 #include "ns3/core-module.h"
 #include "ns3/network-module.h"
@@ -88,7 +90,18 @@ ChangeObssPdLevel(Ptr<ObssPdAlgorithm> algorithm,
         << std::endl;
 }
 
+void
+SetObssPdLevelForDevices(NetDeviceContainer devices, double obssPdLevel)
+{
+    for (uint32_t i = 0; i < devices.GetN(); ++i)
+    {
+        Ptr<ObssPdAlgorithm> algorithm =
+            GetObssPdAlgorithm(devices.Get(i));
 
+        algorithm->SetAttribute(
+            "ObssPdLevel", DoubleValue(obssPdLevel));
+    }
+}
 // =====================================================
 // PER-DEVICE OBSS/PD MONITORING
 // =====================================================
@@ -260,7 +273,7 @@ PhyTransmissionCallback(uint32_t apId,
 // =====================================================
 
 std::ofstream qosWindowFile;
-
+std::ofstream baseline3ControlFile;
 
 void
 RecordQosWindow(ApplicationContainer serverApps,
@@ -269,7 +282,10 @@ RecordQosWindow(ApplicationContainer serverApps,
                 std::array<uint64_t, 6> previousReceived,
                 std::array<uint32_t, 6> previousFlowRx,
                 std::array<int64_t, 6> previousDelayNs,
-                double windowStart)
+                double windowStart,
+		bool baseline3,
+		NetDeviceContainer adaptiveDevices,
+		double currentObssPd)
 {
     std::array<uint64_t, 6> currentReceived{};
     std::array<uint32_t, 6> currentFlowRx{};
@@ -328,7 +344,73 @@ RecordQosWindow(ApplicationContainer serverApps,
         static_cast<double>(bss2DelayNs) / bss2DelayPackets / 1e6 : 0.0;
 
     double windowEnd = windowStart + 1.0;
+        // Baseline 3: delay-only adaptive OBSS/PD controller
+    if (baseline3 && windowStart < 10.0)
+    {
+        const double targetDelayMs = 10.0;
+        const double stepDb = 2.0;
+        const double minObssPd = -82.0;
+        const double maxObssPd = -62.0;
 
+        uint64_t totalDelayPackets =
+            bss1DelayPackets + bss2DelayPackets;
+
+        double networkMeanDelayMs = -1.0;
+        double newObssPd = currentObssPd;
+        std::string action = "HOLD";
+
+        if (totalDelayPackets > 0)
+        {
+            networkMeanDelayMs =
+                static_cast<double>(bss1DelayNs + bss2DelayNs) /
+                totalDelayPackets / 1e6;
+
+            if (networkMeanDelayMs > targetDelayMs)
+            {
+                newObssPd = std::max(
+                    minObssPd, currentObssPd - stepDb);
+                action = (newObssPd != currentObssPd)
+                    ? "DECREASE" : "HOLD";
+            }
+            else
+            {
+                newObssPd = std::min(
+                    maxObssPd, currentObssPd + stepDb);
+                action = (newObssPd != currentObssPd)
+                    ? "INCREASE" : "HOLD";
+            }
+
+            if (newObssPd != currentObssPd)
+            {
+                SetObssPdLevelForDevices(adaptiveDevices, newObssPd);
+            }
+        }
+        else
+        {
+            action = "NO_RX";
+        }
+
+        if (baseline3ControlFile.is_open())
+        {
+            baseline3ControlFile
+                << windowStart << ","
+                << windowEnd << ","
+                << networkMeanDelayMs << ","
+                << targetDelayMs << ","
+                << currentObssPd << ","
+                << newObssPd << ","
+                << action << ","
+                << totalDelayPackets << "\n";
+        }
+
+        std::cout << "[Baseline 3] Delay: "
+                  << networkMeanDelayMs << " ms"
+                  << " | OBSS/PD: " << currentObssPd
+                  << " -> " << newObssPd << " dBm"
+                  << " | Action: " << action << std::endl;
+
+        currentObssPd = newObssPd;
+    }
     qosWindowFile << windowStart << "," << windowEnd << ","
                   << bss1Received << "," << bss1Goodput << ","
                   << bss1MeanDelayMs << ","
@@ -348,12 +430,17 @@ RecordQosWindow(ApplicationContainer serverApps,
             &RecordQosWindow,
             serverApps, monitor, classifier,
             currentReceived, currentFlowRx, currentDelayNs,
-            windowEnd);
+            windowEnd, baseline3, adaptiveDevices, currentObssPd);
     }
     else
+{
+    qosWindowFile.close();
+
+    if (baseline3ControlFile.is_open())
     {
-        qosWindowFile.close();
+        baseline3ControlFile.close();
     }
+}
 }
 
 
@@ -362,6 +449,7 @@ int main(int argc, char* argv[])
     double obssPd = -82.0;
     bool runtimeTest = false;
     bool phyTest = false;
+    bool baseline3 = false;
     double interval1 = 1.0;
     double interval2 = 1.0;
 
@@ -373,6 +461,9 @@ int main(int argc, char* argv[])
     cmd.AddValue("phyTest",
                  "Enable PHY transmission monitoring",
                  phyTest);
+    cmd.AddValue("baseline3",
+             "Enable basic delay-based adaptive OBSS/PD",
+             baseline3);
     cmd.AddValue("interval1",
                  "UDP packet interval in BSS1 (ms)",
                  interval1);
@@ -382,6 +473,14 @@ int main(int argc, char* argv[])
                  interval2);
 
     cmd.Parse(argc, argv);
+
+    if (baseline3)
+{
+    obssPd = -82.0;
+}
+    NS_ABORT_MSG_IF(
+    baseline3 && runtimeTest,
+    "Baseline 3 cannot run together with runtimeTest");
 
     NS_ABORT_MSG_IF(
         !std::isfinite(interval1) ||
@@ -490,6 +589,11 @@ int main(int argc, char* argv[])
     NetDeviceContainer apDevices2 =
         wifi.Install(phy, mac, apNodes.Get(1));
 
+    NetDeviceContainer adaptiveDevices;
+    adaptiveDevices.Add(apDevices1);
+    adaptiveDevices.Add(apDevices2);
+    adaptiveDevices.Add(staDevices1);
+    adaptiveDevices.Add(staDevices2);
     // =====================================================
     // 6. CONFIGURE BSS COLORING
     // =====================================================
@@ -808,6 +912,19 @@ std::array<uint64_t, 6> initialReceived{};
 std::array<uint32_t, 6> initialFlowRx{};
 std::array<int64_t, 6> initialDelayNs{};
 
+if (baseline3)
+{
+    baseline3ControlFile.open("baseline3-control.csv");
+    NS_ABORT_MSG_IF(!baseline3ControlFile.is_open(),
+                    "Cannot open baseline3-control.csv");
+
+    baseline3ControlFile
+        << "Window_start_s,Window_end_s,"
+        << "Network_mean_delay_ms,Target_delay_ms,"
+        << "Old_OBSS_PD_dBm,New_OBSS_PD_dBm,"
+        << "Action,Rx_packets\n";
+}
+
 Simulator::Schedule(
     Seconds(2.0),
     &RecordQosWindow,
@@ -817,7 +934,10 @@ Simulator::Schedule(
     initialReceived,
     initialFlowRx,
     initialDelayNs,
-    1.0);
+    1.0,
+    baseline3,
+    adaptiveDevices,
+    obssPd);
 
 
 // =====================================================

@@ -1,0 +1,57 @@
+[0/2] Re-checking globbed directories...
+ninja: no work to do.
+[0/2] Re-checking globbed directories...
+ninja: no work to do.
+
+===== OFFERED LOAD CONFIGURATION =====
+BSS1 interval: 0.4 ms
+BSS2 interval: 0.4 ms
+BSS1 offered load: 61.44 Mbps
+BSS2 offered load: 61.44 Mbps
+Total offered load: 122.88 Mbps
+Node 0 | BSS Color: 1
+Node 2 | BSS Color: 1
+Node 3 | BSS Color: 1
+Node 4 | BSS Color: 1
+Node 1 | BSS Color: 2
+Node 5 | BSS Color: 2
+Node 6 | BSS Color: 2
+Node 7 | BSS Color: 2
+BSS 1 Color: 1
+BSS 2 Color: 2
+AP1 and AP2 share channel: YES
+[Baseline 3] Delay: 41.3092 ms | OBSS/PD: -82 -> -82 dBm | Action: HOLD
+[QoS Window 1-2s] BSS1: 59.7934 Mbps, delay: 31.2474 ms | BSS2: 54.2065 Mbps, delay: 52.4081 ms
+[Baseline 3] Delay: 101.249 ms | OBSS/PD: -82 -> -82 dBm | Action: HOLD
+[QoS Window 2-3s] BSS1: 58.155 Mbps, delay: 34.3107 ms | BSS2: 54.8536 Mbps, delay: 172.215 ms
+[Baseline 3] Delay: 155.454 ms | OBSS/PD: -82 -> -82 dBm | Action: HOLD
+[QoS Window 3-4s] BSS1: 58.114 Mbps, delay: 94.9184 ms | BSS2: 58.5482 Mbps, delay: 215.54 ms
+[Baseline 3] Delay: 171.74 ms | OBSS/PD: -82 -> -82 dBm | Action: HOLD
+[QoS Window 4-5s] BSS1: 61.7841 Mbps, delay: 94.8489 ms | BSS2: 53.6084 Mbps, delay: 260.358 ms
+[Baseline 3] Delay: 192.493 ms | OBSS/PD: -82 -> -82 dBm | Action: HOLD
+[QoS Window 5-6s] BSS1: 59.1053 Mbps, delay: 93.3369 ms | BSS2: 54.1082 Mbps, delay: 300.807 ms
+[Baseline 3] Delay: 208.366 ms | OBSS/PD: -82 -> -82 dBm | Action: HOLD
+[QoS Window 6-7s] BSS1: 58.0977 Mbps, delay: 105.984 ms | BSS2: 56.9999 Mbps, delay: 312.72 ms
+[Baseline 3] Delay: 187.955 ms | OBSS/PD: -82 -> -82 dBm | Action: HOLD
+[QoS Window 7-8s] BSS1: 61.2352 Mbps, delay: 88.9596 ms | BSS2: 55.5663 Mbps, delay: 297.05 ms
+[Baseline 3] Delay: 168.344 ms | OBSS/PD: -82 -> -82 dBm | Action: HOLD
+[QoS Window 8-9s] BSS1: 61.1697 Mbps, delay: 78.2714 ms | BSS2: 55.3452 Mbps, delay: 267.897 ms
+[Baseline 3] Delay: 153.535 ms | OBSS/PD: -82 -> -82 dBm | Action: HOLD
+[QoS Window 9-10s] BSS1: 62.1036 Mbps, delay: 74.0256 ms | BSS2: 52.5353 Mbps, delay: 247.525 ms
+[QoS Window 10-11s] BSS1: 4.13696 Mbps, delay: 69.5792 ms | BSS2: 12.288 Mbps, delay: 201.285 ms
+
+===== WIFI 7 SIMULATION RESULTS =====
+STA 1 | Received: 22127 packets | Throughput: 20.1405 Mbps
+STA 2 | Received: 22090 packets | Throughput: 20.1068 Mbps
+STA 3 | Received: 22152 packets | Throughput: 20.1632 Mbps
+STA 4 | Received: 20674 packets | Throughput: 18.8179 Mbps
+STA 5 | Received: 20677 packets | Throughput: 18.8207 Mbps
+STA 6 | Received: 20668 packets | Throughput: 18.8125 Mbps
+
+Total received packets: 128388
+Total throughput: 116.862 Mbps
+
+===== OBSS/PD STATISTICS =====
+BSS 1 reset events: 0
+BSS 2 reset events: 0
+Total OBSS/PD reset events: 0

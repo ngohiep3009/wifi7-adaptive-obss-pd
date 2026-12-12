@@ -274,6 +274,34 @@ PhyTransmissionCallback(uint32_t apId,
 
 std::ofstream qosWindowFile;
 std::ofstream baseline3ControlFile;
+std::ofstream baseline4ControlFile;
+
+struct BssControllerState
+{
+    double currentObssPd = -82.0;
+    double prevObssPd = -82.0;
+    uint32_t consecutiveGood = 0;
+    uint32_t consecutiveViolation = 0;
+
+    bool pendingEval = false;
+    uint32_t evalWindowsCount = 0;
+    std::string lastAction = "NONE";
+
+    double preGoodput = 0.0;
+    double preDelayMs = 0.0;
+    double preLossPct = 0.0;
+    double preNeighborGoodput = 0.0;
+    double preNeighborDelayMs = 0.0;
+
+    double evalGoodputSum = 0.0;
+    double evalDelaySum = 0.0;
+    double evalLossSum = 0.0;
+    double evalNeighborGoodputSum = 0.0;
+    double evalNeighborDelaySum = 0.0;
+
+    uint64_t prevCumTx = 0;
+    uint64_t prevCumRx = 0;
+};
 
 void
 RecordQosWindow(ApplicationContainer serverApps,
@@ -283,9 +311,15 @@ RecordQosWindow(ApplicationContainer serverApps,
                 std::array<uint32_t, 6> previousFlowRx,
                 std::array<int64_t, 6> previousDelayNs,
                 double windowStart,
-		bool baseline3,
-		NetDeviceContainer adaptiveDevices,
-		double currentObssPd)
+                bool baseline3,
+                NetDeviceContainer adaptiveDevices,
+                double currentObssPd,
+                bool baseline4,
+                NetDeviceContainer bss1AdaptiveDevices,
+                NetDeviceContainer bss2AdaptiveDevices,
+                std::array<BssControllerState, 2> bssStates,
+                double offeredLoad1Mbps,
+                double offeredLoad2Mbps)
 {
     std::array<uint64_t, 6> currentReceived{};
     std::array<uint32_t, 6> currentFlowRx{};
@@ -294,6 +328,8 @@ RecordQosWindow(ApplicationContainer serverApps,
     uint64_t bss1Received = 0, bss2Received = 0;
     uint64_t bss1DelayNs = 0, bss2DelayNs = 0;
     uint64_t bss1DelayPackets = 0, bss2DelayPackets = 0;
+    uint64_t bss1CumTx = 0, bss2CumTx = 0;
+    uint64_t bss1CumRx = 0, bss2CumRx = 0;
 
     for (uint32_t i = 0; i < 6; i++)
     {
@@ -327,11 +363,15 @@ RecordQosWindow(ApplicationContainer serverApps,
         {
             bss1DelayPackets += rxDelta;
             bss1DelayNs += delayDelta;
+            bss1CumTx += flow.second.txPackets;
+            bss1CumRx += flow.second.rxPackets;
         }
         else
         {
             bss2DelayPackets += rxDelta;
             bss2DelayNs += delayDelta;
+            bss2CumTx += flow.second.txPackets;
+            bss2CumRx += flow.second.rxPackets;
         }
     }
 
@@ -411,6 +451,270 @@ RecordQosWindow(ApplicationContainer serverApps,
 
         currentObssPd = newObssPd;
     }
+
+    // Baseline 4: Per-BSS QoS-aware adaptive OBSS/PD with 2-window confirmation & rollback
+    if (baseline4 && windowStart < 10.0)
+    {
+        const double targetDelayMs = 10.0;
+        const double targetLossPct = 1.0;
+        const double stepDb = 2.0;
+        const double minObssPd = -82.0;
+        const double maxObssPd = -62.0;
+        const uint32_t confirmWindows = 2;
+        const uint32_t evalWindows = 2;
+
+        std::array<double, 2> goodput = {bss1Goodput, bss2Goodput};
+        std::array<double, 2> delayMs = {bss1MeanDelayMs, bss2MeanDelayMs};
+        std::array<uint64_t, 2> cumTx = {bss1CumTx, bss2CumTx};
+        std::array<uint64_t, 2> cumRx = {bss1CumRx, bss2CumRx};
+        std::array<uint64_t, 2> rxPkts = {bss1DelayPackets, bss2DelayPackets};
+        std::array<double, 2> offeredMbps = {offeredLoad1Mbps, offeredLoad2Mbps};
+        std::array<double, 2> estLossPct = {0.0, 0.0};
+
+        // Tinh packet loss co xu ly goi in-flight giua cac cua so
+        for (int b = 0; b < 2; ++b)
+        {
+            uint64_t txDelta = (cumTx[b] >= bssStates[b].prevCumTx)
+                                   ? (cumTx[b] - bssStates[b].prevCumTx)
+                                   : 0;
+            uint64_t prevPending = (bssStates[b].prevCumTx >= bssStates[b].prevCumRx)
+                                       ? (bssStates[b].prevCumTx - bssStates[b].prevCumRx)
+                                       : 0;
+            uint64_t expectedRx = prevPending + txDelta;
+            if (expectedRx > 0)
+            {
+                uint64_t unreceived = (expectedRx > rxPkts[b]) ? (expectedRx - rxPkts[b]) : 0;
+                estLossPct[b] = 100.0 * static_cast<double>(unreceived) / static_cast<double>(expectedRx);
+            }
+            bssStates[b].prevCumTx = cumTx[b];
+            bssStates[b].prevCumRx = cumRx[b];
+        }
+
+        bool anyPendingEval = bssStates[0].pendingEval || bssStates[1].pendingEval;
+        bool adjustmentMadeThisWindow = false;
+
+        for (int b = 0; b < 2; ++b)
+        {
+            int nb = 1 - b;
+            auto& st = bssStates[b];
+            NetDeviceContainer targetDevices = (b == 0) ? bss1AdaptiveDevices : bss2AdaptiveDevices;
+
+            double oldLevel = st.currentObssPd;
+            double newLevel = oldLevel;
+            std::string action = "HOLD";
+            std::string reason = "MONITORING";
+            std::string evalStatus = "NONE";
+
+            if (rxPkts[b] == 0 && cumTx[b] == 0)
+            {
+                action = "NO_TRAFFIC";
+                reason = "NO_PACKETS";
+                if (baseline4ControlFile.is_open())
+                {
+                    baseline4ControlFile
+                        << windowStart << "," << windowEnd << "," << (b + 1) << ","
+                        << goodput[b] << "," << delayMs[b] << "," << estLossPct[b] << ","
+                        << oldLevel << "," << newLevel << ","
+                        << action << "," << reason << "," << evalStatus << "\n";
+                }
+                continue;
+            }
+
+            bool delayViolated = (delayMs[b] > targetDelayMs);
+            bool lossViolated = (estLossPct[b] >= targetLossPct);
+            bool goodputDegraded = (offeredMbps[b] > 0.0 && goodput[b] < 0.85 * std::min(offeredMbps[b], 25.0));
+            bool isViolation = (delayViolated || lossViolated || goodputDegraded);
+
+            if (isViolation)
+            {
+                st.consecutiveViolation++;
+                st.consecutiveGood = 0;
+            }
+            else
+            {
+                st.consecutiveGood++;
+                st.consecutiveViolation = 0;
+            }
+
+            // Truong hop 1: Dang trong giai doan quan sat 2 cua so sau dieu chinh
+            if (st.pendingEval)
+            {
+                st.evalWindowsCount++;
+                st.evalGoodputSum += goodput[b];
+                st.evalDelaySum += delayMs[b];
+                st.evalLossSum += estLossPct[b];
+                st.evalNeighborGoodputSum += goodput[nb];
+                st.evalNeighborDelaySum += delayMs[nb];
+
+                if (st.evalWindowsCount < evalWindows)
+                {
+                    action = "OBSERVE";
+                    reason = "POST_ADJUST_WINDOW_" + std::to_string(st.evalWindowsCount);
+                    evalStatus = "PENDING";
+                }
+                else
+                {
+                    double avgGp = st.evalGoodputSum / evalWindows;
+                    double avgDelay = st.evalDelaySum / evalWindows;
+                    double avgLoss = st.evalLossSum / evalWindows;
+                    double avgNbGp = st.evalNeighborGoodputSum / evalWindows;
+                    double avgNbDelay = st.evalNeighborDelaySum / evalWindows;
+
+                    bool shouldRollback = false;
+                    std::string rbReason = "";
+
+                    if (st.lastAction == "INCREASE")
+                    {
+                        bool selfWorse = (avgLoss >= targetLossPct && avgLoss > st.preLossPct + 0.3) ||
+                                         (avgDelay > targetDelayMs && avgDelay > st.preDelayMs * 1.2) ||
+                                         (st.preGoodput > 0.1 && avgGp < st.preGoodput * 0.90);
+                        bool neighborWorse = (st.preNeighborGoodput > 0.1 && avgNbGp < st.preNeighborGoodput * 0.90) ||
+                                             (avgNbDelay > targetDelayMs && avgNbDelay > st.preNeighborDelayMs * 1.25);
+                        if (selfWorse || neighborWorse)
+                        {
+                            shouldRollback = true;
+                            rbReason = selfWorse ? "SELF_QOS_DEGRADED" : "NEIGHBOR_QOS_DEGRADED";
+                        }
+                    }
+                    else if (st.lastAction == "DECREASE")
+                    {
+                        bool gpDroppedHard = (st.preGoodput > 0.1 && avgGp < st.preGoodput * 0.85) &&
+                                             (avgDelay >= st.preDelayMs * 0.95);
+                        if (gpDroppedHard)
+                        {
+                            shouldRollback = true;
+                            rbReason = "THROUGHPUT_LOSS_WITHOUT_DELAY_GAIN";
+                        }
+                    }
+
+                    if (shouldRollback)
+                    {
+                        newLevel = st.prevObssPd;
+                        SetObssPdLevelForDevices(targetDevices, newLevel);
+                        st.currentObssPd = newLevel;
+                        action = "ROLLBACK";
+                        reason = rbReason;
+                        evalStatus = "ROLLED_BACK";
+                        st.consecutiveGood = 0;
+                        st.consecutiveViolation = 0;
+                    }
+                    else
+                    {
+                        action = "KEEP";
+                        reason = "QOS_VERIFIED";
+                        evalStatus = "KEPT";
+                    }
+
+                    st.pendingEval = false;
+                    st.evalWindowsCount = 0;
+                    anyPendingEval = bssStates[0].pendingEval || bssStates[1].pendingEval;
+                }
+            }
+            // Truong hop 2: Khong dang quan sat -> kiem tra dieu kien kich hoat 2 cua so lien tiep
+            else
+            {
+                if (st.consecutiveViolation >= confirmWindows && st.currentObssPd > minObssPd)
+                {
+                    if (!anyPendingEval && !adjustmentMadeThisWindow)
+                    {
+                        newLevel = std::max(minObssPd, st.currentObssPd - stepDb);
+                        if (newLevel != st.currentObssPd)
+                        {
+                            st.prevObssPd = st.currentObssPd;
+                            st.currentObssPd = newLevel;
+                            SetObssPdLevelForDevices(targetDevices, newLevel);
+
+                            st.pendingEval = true;
+                            st.evalWindowsCount = 0;
+                            st.lastAction = "DECREASE";
+                            st.preGoodput = goodput[b];
+                            st.preDelayMs = delayMs[b];
+                            st.preLossPct = estLossPct[b];
+                            st.preNeighborGoodput = goodput[nb];
+                            st.preNeighborDelayMs = delayMs[nb];
+                            st.evalGoodputSum = 0.0;
+                            st.evalDelaySum = 0.0;
+                            st.evalLossSum = 0.0;
+                            st.evalNeighborGoodputSum = 0.0;
+                            st.evalNeighborDelaySum = 0.0;
+                            st.consecutiveViolation = 0;
+
+                            action = "DECREASE";
+                            reason = delayViolated ? "HIGH_DELAY_2W" : (lossViolated ? "HIGH_LOSS_2W" : "LOW_GOODPUT_2W");
+                            evalStatus = "STARTED_EVAL";
+                            anyPendingEval = true;
+                            adjustmentMadeThisWindow = true;
+                        }
+                    }
+                    else
+                    {
+                        action = "DEFER";
+                        reason = "OTHER_BSS_EVALUATING";
+                    }
+                }
+                else if (st.consecutiveGood >= confirmWindows && st.currentObssPd < maxObssPd)
+                {
+                    if (!anyPendingEval && !adjustmentMadeThisWindow)
+                    {
+                        newLevel = std::min(maxObssPd, st.currentObssPd + stepDb);
+                        if (newLevel != st.currentObssPd)
+                        {
+                            st.prevObssPd = st.currentObssPd;
+                            st.currentObssPd = newLevel;
+                            SetObssPdLevelForDevices(targetDevices, newLevel);
+
+                            st.pendingEval = true;
+                            st.evalWindowsCount = 0;
+                            st.lastAction = "INCREASE";
+                            st.preGoodput = goodput[b];
+                            st.preDelayMs = delayMs[b];
+                            st.preLossPct = estLossPct[b];
+                            st.preNeighborGoodput = goodput[nb];
+                            st.preNeighborDelayMs = delayMs[nb];
+                            st.evalGoodputSum = 0.0;
+                            st.evalDelaySum = 0.0;
+                            st.evalLossSum = 0.0;
+                            st.evalNeighborGoodputSum = 0.0;
+                            st.evalNeighborDelaySum = 0.0;
+                            st.consecutiveGood = 0;
+
+                            action = "INCREASE";
+                            reason = "QOS_GOOD_2W_EXPLORE_SR";
+                            evalStatus = "STARTED_EVAL";
+                            anyPendingEval = true;
+                            adjustmentMadeThisWindow = true;
+                        }
+                    }
+                    else
+                    {
+                        action = "DEFER";
+                        reason = "OTHER_BSS_EVALUATING";
+                    }
+                }
+                else
+                {
+                    action = "HOLD";
+                    reason = isViolation ? "WAIT_CONFIRM_VIOLATION" : "STABLE_OR_AT_LIMIT";
+                }
+            }
+
+            if (baseline4ControlFile.is_open())
+            {
+                baseline4ControlFile
+                    << windowStart << "," << windowEnd << "," << (b + 1) << ","
+                    << goodput[b] << "," << delayMs[b] << "," << estLossPct[b] << ","
+                    << oldLevel << "," << newLevel << ","
+                    << action << "," << reason << "," << evalStatus << "\n";
+            }
+
+            std::cout << "[Baseline 4][BSS" << (b + 1) << "] "
+                      << "GP: " << goodput[b] << " Mbps, Delay: " << delayMs[b]
+                      << " ms, Loss: " << estLossPct[b] << "% | OBSS/PD: "
+                      << oldLevel << " -> " << newLevel << " dBm | "
+                      << action << " (" << reason << ")" << std::endl;
+        }
+    }
+
     qosWindowFile << windowStart << "," << windowEnd << ","
                   << bss1Received << "," << bss1Goodput << ","
                   << bss1MeanDelayMs << ","
@@ -430,17 +734,23 @@ RecordQosWindow(ApplicationContainer serverApps,
             &RecordQosWindow,
             serverApps, monitor, classifier,
             currentReceived, currentFlowRx, currentDelayNs,
-            windowEnd, baseline3, adaptiveDevices, currentObssPd);
+            windowEnd, baseline3, adaptiveDevices, currentObssPd,
+            baseline4, bss1AdaptiveDevices, bss2AdaptiveDevices,
+            bssStates, offeredLoad1Mbps, offeredLoad2Mbps);
     }
     else
-{
-    qosWindowFile.close();
-
-    if (baseline3ControlFile.is_open())
     {
-        baseline3ControlFile.close();
+        qosWindowFile.close();
+
+        if (baseline3ControlFile.is_open())
+        {
+            baseline3ControlFile.close();
+        }
+        if (baseline4ControlFile.is_open())
+        {
+            baseline4ControlFile.close();
+        }
     }
-}
 }
 
 
@@ -450,6 +760,7 @@ int main(int argc, char* argv[])
     bool runtimeTest = false;
     bool phyTest = false;
     bool baseline3 = false;
+    bool baseline4 = false;
     double interval1 = 1.0;
     double interval2 = 1.0;
 
@@ -464,6 +775,9 @@ int main(int argc, char* argv[])
     cmd.AddValue("baseline3",
              "Enable basic delay-based adaptive OBSS/PD",
              baseline3);
+    cmd.AddValue("baseline4",
+             "Enable proposed QoS-aware adaptive OBSS/PD",
+             baseline4);
     cmd.AddValue("interval1",
                  "UDP packet interval in BSS1 (ms)",
                  interval1);
@@ -478,6 +792,13 @@ int main(int argc, char* argv[])
 {
     obssPd = -82.0;
 }
+    if (baseline4)
+{
+    obssPd = -82.0;
+}
+
+NS_ABORT_MSG_IF(baseline3 && baseline4,
+                "Cannot enable Baseline 3 and Baseline 4 together");
     NS_ABORT_MSG_IF(
     baseline3 && runtimeTest,
     "Baseline 3 cannot run together with runtimeTest");
@@ -590,10 +911,19 @@ int main(int argc, char* argv[])
         wifi.Install(phy, mac, apNodes.Get(1));
 
     NetDeviceContainer adaptiveDevices;
-    adaptiveDevices.Add(apDevices1);
-    adaptiveDevices.Add(apDevices2);
-    adaptiveDevices.Add(staDevices1);
-    adaptiveDevices.Add(staDevices2);
+adaptiveDevices.Add(apDevices1);
+adaptiveDevices.Add(apDevices2);
+adaptiveDevices.Add(staDevices1);
+adaptiveDevices.Add(staDevices2);
+
+// Separate adaptive device groups for proposed algorithm
+NetDeviceContainer bss1AdaptiveDevices;
+bss1AdaptiveDevices.Add(apDevices1);
+bss1AdaptiveDevices.Add(staDevices1);
+
+NetDeviceContainer bss2AdaptiveDevices;
+bss2AdaptiveDevices.Add(apDevices2);
+bss2AdaptiveDevices.Add(staDevices2);
     // =====================================================
     // 6. CONFIGURE BSS COLORING
     // =====================================================
@@ -925,6 +1255,28 @@ if (baseline3)
         << "Action,Rx_packets\n";
 }
 
+std::array<BssControllerState, 2> initialBssStates;
+initialBssStates[0].currentObssPd = obssPd;
+initialBssStates[0].prevObssPd = obssPd;
+initialBssStates[1].currentObssPd = obssPd;
+initialBssStates[1].prevObssPd = obssPd;
+
+if (baseline4)
+{
+    baseline4ControlFile.open("baseline4-control.csv");
+    NS_ABORT_MSG_IF(!baseline4ControlFile.is_open(),
+                    "Cannot open baseline4-control.csv");
+
+    baseline4ControlFile
+        << "Window_start_s,Window_end_s,BSS,"
+        << "Goodput_Mbps,Mean_delay_ms,Est_loss_percent,"
+        << "Old_OBSS_PD_dBm,New_OBSS_PD_dBm,"
+        << "Action,Reason,Eval_status\n";
+}
+
+double offeredLoad1Mbps = 24.576 / interval1;
+double offeredLoad2Mbps = 24.576 / interval2;
+
 Simulator::Schedule(
     Seconds(2.0),
     &RecordQosWindow,
@@ -937,7 +1289,13 @@ Simulator::Schedule(
     1.0,
     baseline3,
     adaptiveDevices,
-    obssPd);
+    obssPd,
+    baseline4,
+    bss1AdaptiveDevices,
+    bss2AdaptiveDevices,
+    initialBssStates,
+    offeredLoad1Mbps,
+    offeredLoad2Mbps);
 
 
 // =====================================================
@@ -1088,6 +1446,52 @@ monitor->SerializeToXmlFile(
             << " Mbps"
             << std::endl;
     }
+
+        // Final packet loss statistics by BSS
+    auto finalFlowStats = monitor->GetFlowStats();
+
+    uint64_t bss1Tx = 0, bss1Rx = 0;
+    uint64_t bss2Tx = 0, bss2Rx = 0;
+
+    for (const auto& flow : finalFlowStats)
+    {
+        auto tuple = classifier->FindFlow(flow.first);
+
+        if (tuple.protocol != 17 ||
+            tuple.destinationPort < 9000 ||
+            tuple.destinationPort > 9005)
+        {
+            continue;
+        }
+
+        uint32_t index = tuple.destinationPort - 9000;
+
+        if (index < 3)
+        {
+            bss1Tx += flow.second.txPackets;
+            bss1Rx += flow.second.rxPackets;
+        }
+        else
+        {
+            bss2Tx += flow.second.txPackets;
+            bss2Rx += flow.second.rxPackets;
+        }
+    }
+
+    double bss1Loss = bss1Tx > 0
+        ? 100.0 * (bss1Tx - bss1Rx) / bss1Tx : 0.0;
+
+    double bss2Loss = bss2Tx > 0
+        ? 100.0 * (bss2Tx - bss2Rx) / bss2Tx : 0.0;
+
+    std::cout << "\n===== FINAL PACKET LOSS =====\n";
+    std::cout << "BSS 1 | TX: " << bss1Tx
+              << " | RX: " << bss1Rx
+              << " | Loss: " << bss1Loss << "%\n";
+
+    std::cout << "BSS 2 | TX: " << bss2Tx
+              << " | RX: " << bss2Rx
+              << " | Loss: " << bss2Loss << "%\n";
 
     double totalThroughput =
         totalReceived * 1024.0 * 8.0 / 9.0 / 1e6;

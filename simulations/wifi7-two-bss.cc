@@ -386,7 +386,7 @@ RecordQosWindow(ApplicationContainer serverApps,
 
     double windowEnd = windowStart + 1.0;
         // Baseline 3: delay-only adaptive OBSS/PD controller
-    if (baseline3 && windowStart < 10.0)
+    if (baseline3 && windowStart < 15.0)
     {
         const double targetDelayMs = 10.0;
         const double stepDb = 2.0;
@@ -454,7 +454,7 @@ RecordQosWindow(ApplicationContainer serverApps,
     }
 
     // Baseline 4: Per-BSS QoS-aware adaptive OBSS/PD with 2-window confirmation & rollback
-    if (baseline4 && windowStart < 10.0)
+    if (baseline4 && windowStart < 15.0)
     {
         const double targetDelayMs = 10.0;
         const double stepDb = 2.0;
@@ -718,10 +718,10 @@ RecordQosWindow(ApplicationContainer serverApps,
               << " | BSS2: " << bss2Goodput << " Mbps, delay: "
               << bss2MeanDelayMs << " ms" << std::endl;
 
-    if (windowEnd < 11.0)
+    if (windowEnd < 16.0)
     {
         Simulator::Schedule(
-            Seconds(windowStart >= 10.0 ? 1.001 : 1.0),
+            Seconds(windowStart >= 15.0 ? 1.001 : 1.0),
             &RecordQosWindow,
             serverApps, monitor, classifier,
             currentReceived, currentFlowRx, currentDelayNs,
@@ -756,6 +756,9 @@ int main(int argc, char* argv[])
     double interval2 = 1.0;
     double apDistance = 35.0;
     std::string scenario = "S1";
+    double simDuration = 10.0;
+    uint32_t s3Mode = 1;
+    double s3PeakInterval = 0.25;
     double s2ChangeTime = 5.0;
     double s2Interval1 = 0.35;
     double s2Interval2 = 1.0;
@@ -782,12 +785,16 @@ int main(int argc, char* argv[])
                  "UDP packet interval in BSS2 (ms)",
                  interval2);
     cmd.AddValue("apDistance", "Distance between AP1 and AP2 (m)", apDistance);
-    cmd.AddValue("scenario", "Traffic scenario: S1 or S2", scenario);
+    cmd.AddValue("scenario", "Traffic scenario: S1, S2, or S3", scenario);
+    cmd.AddValue("simDuration", "Simulation stop time in seconds", simDuration);
+    cmd.AddValue("s3Mode", "S3 pattern", s3Mode);
+    cmd.AddValue("s3PeakInterval", "Peak UDP interval in ms", s3PeakInterval);
     cmd.AddValue("s2ChangeTime", "Time when S2 surge occurs", s2ChangeTime);
     cmd.AddValue("s2Interval1", "BSS1 interval after surge in S2", s2Interval1);
     cmd.AddValue("s2Interval2", "BSS2 interval after surge in S2", s2Interval2);
 
     cmd.Parse(argc, argv);
+    if (scenario == "S3" && simDuration == 10.0) { simDuration = 15.0; }
 
     if (baseline3)
 {
@@ -1204,10 +1211,24 @@ UdpClientHelper client(
     // =====================================================
 
     serverApps.Start(Seconds(0.5));
-    serverApps.Stop(Seconds(11.0));
+    serverApps.Stop(Seconds(simDuration + 1.0));
 
     clientApps.Start(Seconds(1.0));
-    clientApps.Stop(Seconds(10.0));
+    clientApps.Stop(Seconds(simDuration));
+
+    if (scenario == "S3")
+    {
+        std::cout << "[S3 CONFIG] mode=" << s3Mode << ", peak=" << s3PeakInterval << std::endl;
+        for (uint32_t i = 0; i < 6; i++)
+        {
+            Ptr<UdpClient> udpClient = DynamicCast<UdpClient>(clientApps.Get(i));
+            NS_ABORT_MSG_IF(!udpClient, "UdpClient not found for S3");
+            double ivAt5 = (s3Mode == 2) ? s3PeakInterval : ((s3Mode == 4) ? ((i < 3) ? 0.25 : 0.50) : ((i < 3) ? s3PeakInterval : 1.0));
+            double ivAt10 = (s3Mode == 1) ? ((i < 3) ? 1.0 : s3PeakInterval) : ((s3Mode == 2) ? 0.80 : ((s3Mode == 3) ? 1.0 : ((i < 3) ? 0.60 : 0.25)));
+            Simulator::Schedule(Seconds(5.0), &UdpClient::SetAttribute, udpClient, "Interval", TimeValue(Seconds(ivAt5 / 1000.0)));
+            Simulator::Schedule(Seconds(10.0), &UdpClient::SetAttribute, udpClient, "Interval", TimeValue(Seconds(ivAt10 / 1000.0)));
+        }
+    }
 
     if (scenario == "S2")
     {
@@ -1420,7 +1441,7 @@ if (phyTest)
                     "PHY trace connection failed");
 }
 
-Simulator::Stop(Seconds(11.1));
+Simulator::Stop(Seconds(simDuration + 1.1));
 
 Simulator::Run();
 

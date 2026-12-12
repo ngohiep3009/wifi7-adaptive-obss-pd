@@ -279,6 +279,7 @@ std::ofstream baseline4ControlFile;
 struct BssControllerState
 {
     double currentObssPd = -82.0;
+    double safeMaxObssPd = -62.0;
     double prevObssPd = -82.0;
     uint32_t consecutiveGood = 0;
     uint32_t consecutiveViolation = 0;
@@ -456,7 +457,6 @@ RecordQosWindow(ApplicationContainer serverApps,
     if (baseline4 && windowStart < 10.0)
     {
         const double targetDelayMs = 10.0;
-        const double targetLossPct = 1.0;
         const double stepDb = 2.0;
         const double minObssPd = -82.0;
         const double maxObssPd = -62.0;
@@ -471,20 +471,16 @@ RecordQosWindow(ApplicationContainer serverApps,
         std::array<double, 2> offeredMbps = {offeredLoad1Mbps, offeredLoad2Mbps};
         std::array<double, 2> estLossPct = {0.0, 0.0};
 
-        // Tinh packet loss co xu ly goi in-flight giua cac cua so
+        // Tinh ty le thieu hut/mat goi trong chinh cua so hien tai (khong cong don hang doi cu)
         for (int b = 0; b < 2; ++b)
         {
             uint64_t txDelta = (cumTx[b] >= bssStates[b].prevCumTx)
                                    ? (cumTx[b] - bssStates[b].prevCumTx)
                                    : 0;
-            uint64_t prevPending = (bssStates[b].prevCumTx >= bssStates[b].prevCumRx)
-                                       ? (bssStates[b].prevCumTx - bssStates[b].prevCumRx)
-                                       : 0;
-            uint64_t expectedRx = prevPending + txDelta;
-            if (expectedRx > 0)
+            if (txDelta > 0)
             {
-                uint64_t unreceived = (expectedRx > rxPkts[b]) ? (expectedRx - rxPkts[b]) : 0;
-                estLossPct[b] = 100.0 * static_cast<double>(unreceived) / static_cast<double>(expectedRx);
+                uint64_t unreceived = (txDelta > rxPkts[b]) ? (txDelta - rxPkts[b]) : 0;
+                estLossPct[b] = 100.0 * static_cast<double>(unreceived) / static_cast<double>(txDelta);
             }
             bssStates[b].prevCumTx = cumTx[b];
             bssStates[b].prevCumRx = cumRx[b];
@@ -520,23 +516,29 @@ RecordQosWindow(ApplicationContainer serverApps,
                 continue;
             }
 
-            bool delayViolated = (delayMs[b] > targetDelayMs);
-            bool lossViolated = (estLossPct[b] >= targetLossPct);
-            bool goodputDegraded = (offeredMbps[b] > 0.0 && goodput[b] < 0.85 * std::min(offeredMbps[b], 25.0));
-            bool isViolation = (delayViolated || lossViolated || goodputDegraded);
+            // Can mo rong Spatial Reuse khi kenh dang bi nghen (Delay > 10ms hoac Goodput chua dat tai yeu cau)
+            bool congested = (delayMs[b] > targetDelayMs) ||
+                             (offeredMbps[b] > 0.0 && goodput[b] < 0.92 * std::min(offeredMbps[b], 95.0));
+            // Vi pham nhieu nghiem trong khi mat goi cao ma khong dang nghen doi kenh
+            bool severeInterference = (!congested && estLossPct[b] >= 5.0);
 
-            if (isViolation)
+            if (severeInterference)
             {
                 st.consecutiveViolation++;
                 st.consecutiveGood = 0;
             }
-            else
+            else if (congested)
             {
                 st.consecutiveGood++;
                 st.consecutiveViolation = 0;
             }
+            else
+            {
+                st.consecutiveGood = 0;
+                st.consecutiveViolation = 0;
+            }
 
-            // Truong hop 1: Dang trong giai doan quan sat 2 cua so sau dieu chinh
+            // Truong hop 1: Quan sat 2 cua so sau dieu chinh & Rollback neu lam xau QoS
             if (st.pendingEval)
             {
                 st.evalWindowsCount++;
@@ -556,34 +558,21 @@ RecordQosWindow(ApplicationContainer serverApps,
                 {
                     double avgGp = st.evalGoodputSum / evalWindows;
                     double avgDelay = st.evalDelaySum / evalWindows;
-                    double avgLoss = st.evalLossSum / evalWindows;
                     double avgNbGp = st.evalNeighborGoodputSum / evalWindows;
-                    double avgNbDelay = st.evalNeighborDelaySum / evalWindows;
 
                     bool shouldRollback = false;
                     std::string rbReason = "";
 
                     if (st.lastAction == "INCREASE")
                     {
-                        bool selfWorse = (avgLoss >= targetLossPct && avgLoss > st.preLossPct + 0.3) ||
-                                         (avgDelay > targetDelayMs && avgDelay > st.preDelayMs * 1.2) ||
-                                         (st.preGoodput > 0.1 && avgGp < st.preGoodput * 0.90);
-                        bool neighborWorse = (st.preNeighborGoodput > 0.1 && avgNbGp < st.preNeighborGoodput * 0.90) ||
-                                             (avgNbDelay > targetDelayMs && avgNbDelay > st.preNeighborDelayMs * 1.25);
+                        bool gpNotImproved = (avgGp <= st.preGoodput * 1.005);
+                        bool selfWorse = (st.preGoodput > 0.5 && avgGp < st.preGoodput * 0.98) ||
+                                         (gpNotImproved && avgDelay > st.preDelayMs * 1.15);
+                        bool neighborWorse = (st.preNeighborGoodput > 0.5 && avgNbGp < st.preNeighborGoodput * 0.95);
                         if (selfWorse || neighborWorse)
                         {
                             shouldRollback = true;
                             rbReason = selfWorse ? "SELF_QOS_DEGRADED" : "NEIGHBOR_QOS_DEGRADED";
-                        }
-                    }
-                    else if (st.lastAction == "DECREASE")
-                    {
-                        bool gpDroppedHard = (st.preGoodput > 0.1 && avgGp < st.preGoodput * 0.85) &&
-                                             (avgDelay >= st.preDelayMs * 0.95);
-                        if (gpDroppedHard)
-                        {
-                            shouldRollback = true;
-                            rbReason = "THROUGHPUT_LOSS_WITHOUT_DELAY_GAIN";
                         }
                     }
 
@@ -592,6 +581,7 @@ RecordQosWindow(ApplicationContainer serverApps,
                         newLevel = st.prevObssPd;
                         SetObssPdLevelForDevices(targetDevices, newLevel);
                         st.currentObssPd = newLevel;
+                        st.safeMaxObssPd = newLevel;
                         action = "ROLLBACK";
                         reason = rbReason;
                         evalStatus = "ROLLED_BACK";
@@ -610,9 +600,10 @@ RecordQosWindow(ApplicationContainer serverApps,
                     anyPendingEval = bssStates[0].pendingEval || bssStates[1].pendingEval;
                 }
             }
-            // Truong hop 2: Khong dang quan sat -> kiem tra dieu kien kich hoat 2 cua so lien tiep
+            // Truong hop 2: Dieu chinh luan phien tung BSS sau 2 cua so xac nhan
             else
             {
+                double effectiveMax = std::min(maxObssPd, st.safeMaxObssPd);
                 if (st.consecutiveViolation >= confirmWindows && st.currentObssPd > minObssPd)
                 {
                     if (!anyPendingEval && !adjustmentMadeThisWindow)
@@ -640,7 +631,7 @@ RecordQosWindow(ApplicationContainer serverApps,
                             st.consecutiveViolation = 0;
 
                             action = "DECREASE";
-                            reason = delayViolated ? "HIGH_DELAY_2W" : (lossViolated ? "HIGH_LOSS_2W" : "LOW_GOODPUT_2W");
+                            reason = "INTERFERENCE_2W";
                             evalStatus = "STARTED_EVAL";
                             anyPendingEval = true;
                             adjustmentMadeThisWindow = true;
@@ -652,11 +643,11 @@ RecordQosWindow(ApplicationContainer serverApps,
                         reason = "OTHER_BSS_EVALUATING";
                     }
                 }
-                else if (st.consecutiveGood >= confirmWindows && st.currentObssPd < maxObssPd)
+                else if (st.consecutiveGood >= confirmWindows && st.currentObssPd < effectiveMax)
                 {
                     if (!anyPendingEval && !adjustmentMadeThisWindow)
                     {
-                        newLevel = std::min(maxObssPd, st.currentObssPd + stepDb);
+                        newLevel = std::min(effectiveMax, st.currentObssPd + stepDb);
                         if (newLevel != st.currentObssPd)
                         {
                             st.prevObssPd = st.currentObssPd;
@@ -679,7 +670,7 @@ RecordQosWindow(ApplicationContainer serverApps,
                             st.consecutiveGood = 0;
 
                             action = "INCREASE";
-                            reason = "QOS_GOOD_2W_EXPLORE_SR";
+                            reason = "CONGESTION_EXPLORE_SR_2W";
                             evalStatus = "STARTED_EVAL";
                             anyPendingEval = true;
                             adjustmentMadeThisWindow = true;
@@ -694,7 +685,7 @@ RecordQosWindow(ApplicationContainer serverApps,
                 else
                 {
                     action = "HOLD";
-                    reason = isViolation ? "WAIT_CONFIRM_VIOLATION" : "STABLE_OR_AT_LIMIT";
+                    reason = (st.currentObssPd >= effectiveMax) ? "AT_SAFE_CEILING" : (congested ? "WAIT_CONFIRM_CONGESTION" : "STABLE_NO_CONGESTION");
                 }
             }
 
@@ -763,6 +754,11 @@ int main(int argc, char* argv[])
     bool baseline4 = false;
     double interval1 = 1.0;
     double interval2 = 1.0;
+    double apDistance = 35.0;
+    std::string scenario = "S1";
+    double s2ChangeTime = 5.0;
+    double s2Interval1 = 0.35;
+    double s2Interval2 = 1.0;
 
     CommandLine cmd(__FILE__);
     cmd.AddValue("obssPd", "OBSS/PD threshold in dBm", obssPd);
@@ -785,6 +781,11 @@ int main(int argc, char* argv[])
     cmd.AddValue("interval2",
                  "UDP packet interval in BSS2 (ms)",
                  interval2);
+    cmd.AddValue("apDistance", "Distance between AP1 and AP2 (m)", apDistance);
+    cmd.AddValue("scenario", "Traffic scenario: S1 or S2", scenario);
+    cmd.AddValue("s2ChangeTime", "Time when S2 surge occurs", s2ChangeTime);
+    cmd.AddValue("s2Interval1", "BSS1 interval after surge in S2", s2Interval1);
+    cmd.AddValue("s2Interval2", "BSS2 interval after surge in S2", s2Interval2);
 
     cmd.Parse(argc, argv);
 
@@ -1089,7 +1090,7 @@ ConnectObssPdTrace(staDevices2);
 
     // AP positions
     positions->Add(Vector(0, 0, 0));
-    positions->Add(Vector(35, 0, 0));
+    positions->Add(Vector(apDistance, 0, 0));
 
     // BSS 1 stations
     positions->Add(Vector(2, 0, 0));
@@ -1097,9 +1098,9 @@ ConnectObssPdTrace(staDevices2);
     positions->Add(Vector(7, -2, 0));
 
     // BSS 2 stations
-    positions->Add(Vector(33, 0, 0));
-    positions->Add(Vector(38, 3, 0));
-    positions->Add(Vector(42, -2, 0));
+    positions->Add(Vector(apDistance - 2.0, 0, 0));
+    positions->Add(Vector(apDistance + 3.0, 3, 0));
+    positions->Add(Vector(apDistance + 7.0, -2, 0));
 
     mobility.SetPositionAllocator(positions);
 
@@ -1207,6 +1208,26 @@ UdpClientHelper client(
 
     clientApps.Start(Seconds(1.0));
     clientApps.Stop(Seconds(10.0));
+
+    if (scenario == "S2")
+    {
+        std::cout << "[S2 CONFIG] Sudden traffic change at t = " << s2ChangeTime
+                  << " s | New BSS1 interval: " << s2Interval1
+                  << " ms, New BSS2 interval: " << s2Interval2 << " ms" << std::endl;
+
+        for (uint32_t i = 0; i < 6; i++)
+        {
+            Ptr<UdpClient> udpClient = DynamicCast<UdpClient>(clientApps.Get(i));
+            NS_ABORT_MSG_IF(!udpClient, "UdpClient not found for S2");
+            double newIvMs = (i < 3) ? s2Interval1 : s2Interval2;
+            Simulator::Schedule(
+                Seconds(s2ChangeTime),
+                &UdpClient::SetAttribute,
+                udpClient,
+                "Interval",
+                TimeValue(Seconds(newIvMs / 1000.0)));
+        }
+    }
 
      // =====================================================
 // 12. INSTALL FLOW MONITOR AND RUN SIMULATION

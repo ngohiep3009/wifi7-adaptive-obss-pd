@@ -320,7 +320,9 @@ RecordQosWindow(ApplicationContainer serverApps,
                 NetDeviceContainer bss2AdaptiveDevices,
                 std::array<BssControllerState, 2> bssStates,
                 double offeredLoad1Mbps,
-                double offeredLoad2Mbps)
+                double offeredLoad2Mbps,
+                Ptr<NetDevice> ap1NetDevice,
+                Ptr<NetDevice> ap2NetDevice)
 {
     std::array<uint64_t, 6> currentReceived{};
     std::array<uint32_t, 6> currentFlowRx{};
@@ -706,11 +708,34 @@ RecordQosWindow(ApplicationContainer serverApps,
         }
     }
 
+    Ptr<WifiNetDevice> ap1Wifi =
+        DynamicCast<WifiNetDevice>(ap1NetDevice);
+    Ptr<WifiNetDevice> ap2Wifi =
+        DynamicCast<WifiNetDevice>(ap2NetDevice);
+
+    NS_ABORT_MSG_IF(!ap1Wifi || !ap2Wifi,
+                    "Cannot get AP WifiNetDevice");
+
+    Ptr<WifiMacQueue> ap1Queue =
+        ap1Wifi->GetMac()->GetTxopQueue(AC_BE);
+    Ptr<WifiMacQueue> ap2Queue =
+        ap2Wifi->GetMac()->GetTxopQueue(AC_BE);
+
+    NS_ABORT_MSG_IF(!ap1Queue || !ap2Queue,
+                    "Cannot get AP AC_BE MAC queue");
+
+    uint32_t bss1QueuePackets = ap1Queue->GetNPackets();
+    uint32_t bss1QueueBytes = ap1Queue->GetNBytes();
+    uint32_t bss2QueuePackets = ap2Queue->GetNPackets();
+    uint32_t bss2QueueBytes = ap2Queue->GetNBytes();
+
     qosWindowFile << windowStart << "," << windowEnd << ","
                   << bss1Received << "," << bss1Goodput << ","
                   << bss1MeanDelayMs << ","
                   << bss2Received << "," << bss2Goodput << ","
-                  << bss2MeanDelayMs << "\n";
+                  << bss2MeanDelayMs << ","
+                  << bss1QueuePackets << "," << bss1QueueBytes << ","
+                  << bss2QueuePackets << "," << bss2QueueBytes << "\n";
 
     std::cout << "[QoS Window " << windowStart << "-" << windowEnd << "s]"
               << " BSS1: " << bss1Goodput << " Mbps, delay: "
@@ -727,7 +752,8 @@ RecordQosWindow(ApplicationContainer serverApps,
             currentReceived, currentFlowRx, currentDelayNs,
             windowEnd, baseline3, adaptiveDevices, currentObssPd,
             baseline4, bss1AdaptiveDevices, bss2AdaptiveDevices,
-            bssStates, offeredLoad1Mbps, offeredLoad2Mbps);
+            bssStates, offeredLoad1Mbps, offeredLoad2Mbps,
+            ap1NetDevice, ap2NetDevice);
     }
     else
     {
@@ -1273,7 +1299,9 @@ qosWindowFile
     << "BSS1_rx_packets,BSS1_goodput_Mbps,"
     << "BSS1_mean_delay_ms,"
     << "BSS2_rx_packets,BSS2_goodput_Mbps,"
-    << "BSS2_mean_delay_ms\n";
+    << "BSS2_mean_delay_ms,"
+    << "BSS1_queue_packets,BSS1_queue_bytes,"
+    << "BSS2_queue_packets,BSS2_queue_bytes\n";
 
 Ptr<Ipv4FlowClassifier> classifier =
     DynamicCast<Ipv4FlowClassifier>(flowmonHelper.GetClassifier());
@@ -1337,7 +1365,9 @@ Simulator::Schedule(
     bss2AdaptiveDevices,
     initialBssStates,
     offeredLoad1Mbps,
-    offeredLoad2Mbps);
+    offeredLoad2Mbps,
+    apDevices1.Get(0),
+    apDevices2.Get(0));
 
 
 // =====================================================

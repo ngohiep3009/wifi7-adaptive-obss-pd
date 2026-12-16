@@ -14,6 +14,82 @@
 
 using namespace ns3;
 // =====================================================
+// M2: MAC EVENT COUNTERS
+// =====================================================
+
+struct MacEventStats
+{
+    uint64_t acked = 0;
+    uint64_t nacked = 0;
+    uint64_t dropped = 0;
+    uint64_t responseTimeout = 0;
+};
+
+MacEventStats macEventStats[2];
+
+void
+ResetMacEventCounters()
+{
+    macEventStats[0] = MacEventStats{};
+    macEventStats[1] = MacEventStats{};
+}
+
+void
+AckedMpduCallback(uint32_t bssIndex, Ptr<const WifiMpdu> mpdu)
+{
+    macEventStats[bssIndex].acked++;
+}
+
+void
+NAckedMpduCallback(uint32_t bssIndex, Ptr<const WifiMpdu> mpdu)
+{
+    macEventStats[bssIndex].nacked++;
+}
+
+void
+DroppedMpduCallback(uint32_t bssIndex,
+                    WifiMacDropReason reason,
+                    Ptr<const WifiMpdu> mpdu)
+{
+    macEventStats[bssIndex].dropped++;
+}
+
+void
+MpduResponseTimeoutCallback(uint32_t bssIndex,
+                            uint8_t reason,
+                            Ptr<const WifiMpdu> mpdu,
+                            const WifiTxVector& txVector)
+{
+    macEventStats[bssIndex].responseTimeout++;
+}
+
+void
+ConnectMacEventTraces(Ptr<WifiMac> mac, uint32_t bssIndex)
+{
+    NS_ABORT_MSG_IF(!mac, "Cannot get AP WifiMac");
+
+    bool ackConnected = mac->TraceConnectWithoutContext(
+        "AckedMpdu",
+        MakeBoundCallback(&AckedMpduCallback, bssIndex));
+
+    bool nackConnected = mac->TraceConnectWithoutContext(
+        "NAckedMpdu",
+        MakeBoundCallback(&NAckedMpduCallback, bssIndex));
+
+    bool dropConnected = mac->TraceConnectWithoutContext(
+        "DroppedMpdu",
+        MakeBoundCallback(&DroppedMpduCallback, bssIndex));
+
+    bool timeoutConnected = mac->TraceConnectWithoutContext(
+        "MpduResponseTimeout",
+        MakeBoundCallback(&MpduResponseTimeoutCallback, bssIndex));
+
+    NS_ABORT_MSG_IF(
+        !ackConnected || !nackConnected ||
+        !dropConnected || !timeoutConnected,
+        "Failed to connect one or more MAC event traces");
+}
+// =====================================================
 // OBSS/PD RESET EVENT COUNTERS
 // =====================================================
 
@@ -729,14 +805,26 @@ RecordQosWindow(ApplicationContainer serverApps,
     uint32_t bss2QueuePackets = ap2Queue->GetNPackets();
     uint32_t bss2QueueBytes = ap2Queue->GetNBytes();
 
-    qosWindowFile << windowStart << "," << windowEnd << ","
-                  << bss1Received << "," << bss1Goodput << ","
-                  << bss1MeanDelayMs << ","
-                  << bss2Received << "," << bss2Goodput << ","
-                  << bss2MeanDelayMs << ","
-                  << bss1QueuePackets << "," << bss1QueueBytes << ","
-                  << bss2QueuePackets << "," << bss2QueueBytes << "\n";
+    // M2: Snapshot MAC events for the current window
+MacEventStats bss1Mac = macEventStats[0];
+MacEventStats bss2Mac = macEventStats[1];
 
+// Reset counters for the next window
+macEventStats[0] = MacEventStats{};
+macEventStats[1] = MacEventStats{};
+
+    qosWindowFile << windowStart << "," << windowEnd << ","
+              << bss1Received << "," << bss1Goodput << ","
+              << bss1MeanDelayMs << ","
+              << bss2Received << "," << bss2Goodput << ","
+              << bss2MeanDelayMs << ","
+              << bss1QueuePackets << "," << bss1QueueBytes << ","
+              << bss2QueuePackets << "," << bss2QueueBytes << ","
+              << bss1Mac.acked << "," << bss1Mac.nacked << ","
+              << bss1Mac.dropped << "," << bss1Mac.responseTimeout << ","
+              << bss2Mac.acked << "," << bss2Mac.nacked << ","
+              << bss2Mac.dropped << "," << bss2Mac.responseTimeout
+              << "\n";
     std::cout << "[QoS Window " << windowStart << "-" << windowEnd << "s]"
               << " BSS1: " << bss1Goodput << " Mbps, delay: "
               << bss1MeanDelayMs << " ms"
@@ -1070,6 +1158,19 @@ ConnectObssPdTrace(staDevices1);
 
 ConnectObssPdTrace(apDevices2);
 ConnectObssPdTrace(staDevices2);
+
+// M2: Connect MAC event traces on APs only
+Ptr<WifiNetDevice> ap1MacDevice =
+    DynamicCast<WifiNetDevice>(apDevices1.Get(0));
+
+Ptr<WifiNetDevice> ap2MacDevice =
+    DynamicCast<WifiNetDevice>(apDevices2.Get(0));
+
+NS_ABORT_MSG_IF(!ap1MacDevice || !ap2MacDevice,
+                "Cannot get AP devices for MAC monitoring");
+
+ConnectMacEventTraces(ap1MacDevice->GetMac(), 0);
+ConnectMacEventTraces(ap2MacDevice->GetMac(), 1);
     // =====================================================
     // 7. VERIFY SHARED WIRELESS CHANNEL
     // =====================================================
@@ -1301,7 +1402,11 @@ qosWindowFile
     << "BSS2_rx_packets,BSS2_goodput_Mbps,"
     << "BSS2_mean_delay_ms,"
     << "BSS1_queue_packets,BSS1_queue_bytes,"
-    << "BSS2_queue_packets,BSS2_queue_bytes\n";
+    << "BSS2_queue_packets,BSS2_queue_bytes,"
+    << "BSS1_acked_mpdus,BSS1_nacked_mpdus,"
+    << "BSS1_dropped_mpdus,BSS1_response_timeouts,"
+    << "BSS2_acked_mpdus,BSS2_nacked_mpdus,"
+    << "BSS2_dropped_mpdus,BSS2_response_timeouts\n";
 
 Ptr<Ipv4FlowClassifier> classifier =
     DynamicCast<Ipv4FlowClassifier>(flowmonHelper.GetClassifier());
@@ -1369,7 +1474,10 @@ Simulator::Schedule(
     apDevices1.Get(0),
     apDevices2.Get(0));
 
-
+// M2: Reset MAC counters at 1s so the first window covers 1-2s.
+Simulator::Schedule(
+    Seconds(1.0),
+    &ResetMacEventCounters);
 // =====================================================
 // RUNTIME OBSS/PD EXPERIMENT
 // =====================================================

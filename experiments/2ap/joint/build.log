@@ -1,0 +1,9 @@
+[01m[Kwifi7-joint.cc:47:1:[m[K [01;35m[Kwarning: [m[K‘[01m[Kbool[01;32m[K FastBaselineReady[m[K(bool, bool, bool, double, double, double, uint64_t, uint32_t, double, uint32_t&)[m[K’ defined but not used [[01;35m[K-Wunused-function[m[K]
+   47 | [01;35m[KFastBaselineReady[m[K(bool enabled, bool fresh, bool valid, double queue, double delivery,
+      | [01;35m[K^~~~~~~~~~~~~~~~~[m[K
+[01m[Kwifi7-joint.cc:43:17:[m[K [01;35m[Kwarning: [m[K‘[01m[Kg_yieldCount[m[K’ defined but not used [[01;35m[K-Wunused-variable[m[K]
+   43 | static unsigned [01;35m[Kg_yieldCount[m[K = 0;
+      |                 [01;35m[K^~~~~~~~~~~~[m[K
+[01m[Kwifi7-joint.cc:42:12:[m[K [01;35m[Kwarning: [m[K‘[01m[Kg_shiftOld[m[K’ defined but not used [[01;35m[K-Wunused-variable[m[K]
+   42 | static int [01;35m[Kg_shiftOld[m[K = -1;
+      |            [01;35m[K^~~~~~~~~~[m[K

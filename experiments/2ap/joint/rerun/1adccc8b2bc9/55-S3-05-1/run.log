@@ -1,0 +1,110 @@
+
+===== OFFERED LOAD CONFIGURATION =====
+BSS1 interval: 1 ms
+BSS2 interval: 1 ms
+BSS1 offered load: 24.576 Mbps
+BSS2 offered load: 24.576 Mbps
+Total offered load: 49.152 Mbps
+Node 0 | BSS Color: 1
+Node 2 | BSS Color: 1
+Node 3 | BSS Color: 1
+Node 4 | BSS Color: 1
+Node 1 | BSS Color: 2
+Node 5 | BSS Color: 2
+Node 6 | BSS Color: 2
+Node 7 | BSS Color: 2
+BSS 1 Color: 1
+BSS 2 Color: 2
+AP1 and AP2 share channel: YES
+[S3 CONFIG] mode=2, peak=0.25
+[QoS Window 1-1.2s] BSS1: 22.8557 Mbps, delay: 4.57289 ms | BSS2: 24.0845 Mbps, delay: 1.73204 ms
+[QoS Window 1.2-1.4s] BSS1: 24.6579 Mbps, delay: 1.99341 ms | BSS2: 24.535 Mbps, delay: 1.95418 ms
+[QoS Window 1.4-1.6s] BSS1: 24.4122 Mbps, delay: 1.8043 ms | BSS2: 24.6579 Mbps, delay: 1.82781 ms
+[QoS Window 1.6-1.8s] BSS1: 24.535 Mbps, delay: 1.8945 ms | BSS2: 24.535 Mbps, delay: 2.15519 ms
+[QoS Window 1.8-2s] BSS1: 24.8218 Mbps, delay: 1.71867 ms | BSS2: 24.4941 Mbps, delay: 2.01137 ms
+[QoS Window 2-2.2s] BSS1: 24.4941 Mbps, delay: 1.74021 ms | BSS2: 24.4531 Mbps, delay: 1.99599 ms
+[QoS Window 2.2-2.4s] BSS1: 24.6989 Mbps, delay: 1.80877 ms | BSS2: 24.8218 Mbps, delay: 2.14464 ms
+[QoS Window 2.4-2.6s] BSS1: 24.617 Mbps, delay: 2.77352 ms | BSS2: 24.2893 Mbps, delay: 1.77294 ms
+[QoS Window 2.6-2.8s] BSS1: 24.3712 Mbps, delay: 1.97169 ms | BSS2: 24.7808 Mbps, delay: 2.05454 ms
+[QoS Window 2.8-3s] BSS1: 24.4122 Mbps, delay: 1.70441 ms | BSS2: 24.6579 Mbps, delay: 2.03566 ms
+[QoS Window 3-3.2s] BSS1: 24.7808 Mbps, delay: 1.4491 ms | BSS2: 24.535 Mbps, delay: 1.90699 ms
+[QoS Window 3.2-3.4s] BSS1: 24.535 Mbps, delay: 1.79981 ms | BSS2: 24.617 Mbps, delay: 1.80488 ms
+[QoS Window 3.4-3.6s] BSS1: 24.535 Mbps, delay: 1.72322 ms | BSS2: 24.2483 Mbps, delay: 1.81859 ms
+[QoS Window 3.6-3.8s] BSS1: 24.1664 Mbps, delay: 1.56717 ms | BSS2: 24.3712 Mbps, delay: 1.85618 ms
+[QoS Window 3.8-4s] BSS1: 25.0675 Mbps, delay: 1.89933 ms | BSS2: 24.8627 Mbps, delay: 2.23282 ms
+[QoS Window 4-4.2s] BSS1: 24.4941 Mbps, delay: 1.57052 ms | BSS2: 24.7398 Mbps, delay: 2.05829 ms
+[QoS Window 4.2-4.4s] BSS1: 24.6579 Mbps, delay: 2.0527 ms | BSS2: 24.617 Mbps, delay: 1.63717 ms
+[QoS Window 4.4-4.6s] BSS1: 24.6579 Mbps, delay: 1.84359 ms | BSS2: 24.6579 Mbps, delay: 1.92854 ms
+[QoS Window 4.6-4.8s] BSS1: 24.3302 Mbps, delay: 1.84614 ms | BSS2: 24.3302 Mbps, delay: 2.13706 ms
+[QoS Window 4.8-5s] BSS1: 24.4122 Mbps, delay: 2.10338 ms | BSS2: 24.7398 Mbps, delay: 2.203 ms
+[QoS Window 5-5.2s] BSS1: 83.8451 Mbps, delay: 19.3477 ms | BSS2: 93.4298 Mbps, delay: 10.0271 ms
+[QoS Window 5.2-5.4s] BSS1: 82.985 Mbps, delay: 47.682 ms | BSS2: 95.9283 Mbps, delay: 12.0093 ms
+[QoS Window 5.4-5.6s] BSS1: 82.8621 Mbps, delay: 75.9221 ms | BSS2: 98.8774 Mbps, delay: 13.1224 ms
+[QoS Window 5.6-5.8s] BSS1: 83.6813 Mbps, delay: 108.224 ms | BSS2: 91.5046 Mbps, delay: 22.8969 ms
+[QoS Window 5.8-6s] BSS1: 82.4934 Mbps, delay: 133.827 ms | BSS2: 91.8323 Mbps, delay: 32.9021 ms
+[QoS Window 6-6.2s] BSS1: 81.961 Mbps, delay: 168.052 ms | BSS2: 101.949 Mbps, delay: 36.9369 ms
+[QoS Window 6.2-6.4s] BSS1: 85.9341 Mbps, delay: 194.219 ms | BSS2: 91.6685 Mbps, delay: 41.6509 ms
+[QoS Window 6.4-6.6s] BSS1: 86.2618 Mbps, delay: 215.952 ms | BSS2: 99.9424 Mbps, delay: 43.5246 ms
+[QoS Window 6.6-6.8s] BSS1: 81.7152 Mbps, delay: 246.446 ms | BSS2: 97.9354 Mbps, delay: 46.6832 ms
+[QoS Window 6.8-7s] BSS1: 84.0909 Mbps, delay: 269.813 ms | BSS2: 90.9312 Mbps, delay: 48.8234 ms
+[QoS Window 7-7.2s] BSS1: 81.961 Mbps, delay: 296.898 ms | BSS2: 97.239 Mbps, delay: 56.089 ms
+[QoS Window 7.2-7.4s] BSS1: 77.4963 Mbps, delay: 333.56 ms | BSS2: 99.5328 Mbps, delay: 59.1221 ms
+[QoS Window 7.4-7.6s] BSS1: 74.2195 Mbps, delay: 370.161 ms | BSS2: 86.999 Mbps, delay: 69.4089 ms
+[QoS Window 7.6-7.8s] BSS1: 81.4694 Mbps, delay: 400.155 ms | BSS2: 97.0752 Mbps, delay: 76.9657 ms
+[QoS Window 7.8-8s] BSS1: 86.1389 Mbps, delay: 428.169 ms | BSS2: 96.3789 Mbps, delay: 82.2334 ms
+[QoS Window 8-8.2s] BSS1: 85.9341 Mbps, delay: 445.917 ms | BSS2: 97.6896 Mbps, delay: 79.8355 ms
+[QoS Window 8.2-8.4s] BSS1: 83.968 Mbps, delay: 463.538 ms | BSS2: 95.4778 Mbps, delay: 76.9433 ms
+[QoS Window 8.4-8.6s] BSS1: 84.2957 Mbps, delay: 488.001 ms | BSS2: 96.5427 Mbps, delay: 81.9327 ms
+[QoS Window 8.6-8.8s] BSS1: 77.5782 Mbps, delay: 519.4 ms | BSS2: 97.28 Mbps, delay: 79.5913 ms
+[QoS Window 8.8-9s] BSS1: 84.3366 Mbps, delay: 540.713 ms | BSS2: 94.6995 Mbps, delay: 83.4854 ms
+[QoS Window 9-9.2s] BSS1: 84.009 Mbps, delay: 563.308 ms | BSS2: 93.7984 Mbps, delay: 83.9606 ms
+[QoS Window 9.2-9.4s] BSS1: 84.1728 Mbps, delay: 579.824 ms | BSS2: 100.311 Mbps, delay: 80.3018 ms
+[QoS Window 9.4-9.6s] BSS1: 83.5584 Mbps, delay: 597.509 ms | BSS2: 98.304 Mbps, delay: 72.6902 ms
+[QoS Window 9.6-9.8s] BSS1: 86.3437 Mbps, delay: 614.858 ms | BSS2: 95.8054 Mbps, delay: 67.6421 ms
+[QoS Window 9.8-10s] BSS1: 85.975 Mbps, delay: 628.443 ms | BSS2: 99.0822 Mbps, delay: 63.695 ms
+[QoS Window 10-10.2s] BSS1: 71.7619 Mbps, delay: 648.723 ms | BSS2: 58.0403 Mbps, delay: 33.9642 ms
+[QoS Window 10.2-10.4s] BSS1: 59.433 Mbps, delay: 715.88 ms | BSS2: 30.4742 Mbps, delay: 0.661361 ms
+[QoS Window 10.4-10.6s] BSS1: 74.3424 Mbps, delay: 763.459 ms | BSS2: 31.0067 Mbps, delay: 0.686167 ms
+[QoS Window 10.6-10.8s] BSS1: 60.6208 Mbps, delay: 816.41 ms | BSS2: 30.72 Mbps, delay: 0.67516 ms
+[QoS Window 10.8-11s] BSS1: 70.8198 Mbps, delay: 767.874 ms | BSS2: 30.72 Mbps, delay: 0.679477 ms
+[QoS Window 11-11.2s] BSS1: 56.0333 Mbps, delay: 525.577 ms | BSS2: 30.72 Mbps, delay: 0.664788 ms
+[QoS Window 11.2-11.4s] BSS1: 64.7578 Mbps, delay: 283.81 ms | BSS2: 30.679 Mbps, delay: 0.677082 ms
+[QoS Window 11.4-11.6s] BSS1: 51.5277 Mbps, delay: 53.4551 ms | BSS2: 30.4333 Mbps, delay: 1.15242 ms
+[QoS Window 11.6-11.8s] BSS1: 31.0067 Mbps, delay: 1.77905 ms | BSS2: 30.5971 Mbps, delay: 1.83994 ms
+[QoS Window 11.8-12s] BSS1: 30.3514 Mbps, delay: 1.81234 ms | BSS2: 30.5152 Mbps, delay: 1.98592 ms
+[QoS Window 12-12.2s] BSS1: 30.761 Mbps, delay: 1.59594 ms | BSS2: 31.2934 Mbps, delay: 2.07101 ms
+[QoS Window 12.2-12.4s] BSS1: 30.9658 Mbps, delay: 1.56311 ms | BSS2: 30.679 Mbps, delay: 1.8826 ms
+[QoS Window 12.4-12.6s] BSS1: 30.8429 Mbps, delay: 1.3899 ms | BSS2: 30.72 Mbps, delay: 2.14541 ms
+[QoS Window 12.6-12.8s] BSS1: 30.3923 Mbps, delay: 1.74768 ms | BSS2: 30.5971 Mbps, delay: 2.42751 ms
+[QoS Window 12.8-13s] BSS1: 30.8019 Mbps, delay: 1.98547 ms | BSS2: 30.5562 Mbps, delay: 2.10424 ms
+[QoS Window 13-13.2s] BSS1: 30.8019 Mbps, delay: 1.56674 ms | BSS2: 31.0886 Mbps, delay: 2.27685 ms
+[QoS Window 13.2-13.4s] BSS1: 30.5971 Mbps, delay: 1.60133 ms | BSS2: 30.4742 Mbps, delay: 2.24328 ms
+[QoS Window 13.4-13.6s] BSS1: 30.8019 Mbps, delay: 1.95396 ms | BSS2: 30.761 Mbps, delay: 1.95885 ms
+[QoS Window 13.6-13.8s] BSS1: 30.6381 Mbps, delay: 1.47378 ms | BSS2: 30.8429 Mbps, delay: 2.43613 ms
+[QoS Window 13.8-14s] BSS1: 30.8429 Mbps, delay: 1.79867 ms | BSS2: 30.5971 Mbps, delay: 1.89304 ms
+[QoS Window 14-14.2s] BSS1: 30.3104 Mbps, delay: 1.83186 ms | BSS2: 30.8429 Mbps, delay: 1.84162 ms
+[QoS Window 14.2-14.4s] BSS1: 30.8838 Mbps, delay: 1.62402 ms | BSS2: 30.72 Mbps, delay: 1.89244 ms
+[QoS Window 14.4-14.6s] BSS1: 30.8429 Mbps, delay: 1.63598 ms | BSS2: 30.5562 Mbps, delay: 2.09294 ms
+[QoS Window 14.6-14.8s] BSS1: 30.9658 Mbps, delay: 1.91203 ms | BSS2: 30.761 Mbps, delay: 1.90126 ms
+[QoS Window 14.8-15s] BSS1: 30.72 Mbps, delay: 1.51194 ms | BSS2: 30.8429 Mbps, delay: 1.99158 ms
+[QoS Window 15-16s] BSS1: 0.016384 Mbps, delay: 1.28189 ms | BSS2: 0.032768 Mbps, delay: 1.55009 ms
+
+===== WIFI 7 SIMULATION RESULTS =====
+STA 1 | Received: 29280 packets | Throughput: 17.133 Mbps
+STA 2 | Received: 29279 packets | Throughput: 17.1324 Mbps
+STA 3 | Received: 29300 packets | Throughput: 17.1447 Mbps
+STA 4 | Received: 30001 packets | Throughput: 17.5549 Mbps
+STA 5 | Received: 30005 packets | Throughput: 17.5572 Mbps
+STA 6 | Received: 30000 packets | Throughput: 17.5543 Mbps
+
+===== FINAL PACKET LOSS =====
+BSS 1 | TX: 90750 | RX: 87859 | Loss: 3.18567%
+BSS 2 | TX: 90750 | RX: 90006 | Loss: 0.819835%
+
+Total received packets: 177865
+Total throughput: 104.076 Mbps
+
+===== OBSS/PD STATISTICS =====
+BSS 1 reset events: 0
+BSS 2 reset events: 0
+Total OBSS/PD reset events: 0

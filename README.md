@@ -9,14 +9,15 @@ Hai điểm truy cập Wi-Fi (AP) dùng chung kênh để gửi dữ liệu xu�
 Mỗi AP cùng ba thiết bị đầu cuối (STA) tạo thành một nhóm dịch vụ cơ bản (BSS). Hai nhóm có BSS Color khác nhau để thiết bị nhận biết khung đến từ mạng bên cạnh.
 
 ```text
-       BSS 1                                 BSS 2
-        AP1  ········ 35 m hoặc 55 m ········ AP2
-       / | \                                 / | \
-      ↓  ↓  ↓                               ↓  ↓  ↓
-   STA1 STA2 STA3                        STA4 STA5 STA6
+       BSS 1                               BSS 2
+        AP1  ······· 35 m hoặc 55 m ······· AP2
+         │                                   │
+  ┌──────┼──────┐                     ┌──────┼──────┐
+  │      │      │                     │      │      │
+STA1   STA2   STA3                  STA4   STA5   STA6
 ```
 
-Đường chấm biểu thị khoảng cách giữa hai AP. Các mũi tên biểu thị luồng dữ liệu từ AP xuống các STA.
+Hai AP cách nhau 35 m hoặc 55 m. Mỗi AP gửi dữ liệu xuống ba STA trong BSS của mình.
 
 | Thành phần | Cấu hình mô phỏng |
 |---|---|

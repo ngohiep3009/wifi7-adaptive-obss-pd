@@ -21,7 +21,7 @@ Mốc −78 dBm là tham số phân loại thực nghiệm. [Trace điều khi�
 
 - [Bảng tổng hợp](joint/results.txt) và [trung bình theo kịch bản](joint/full_means.csv) so sánh sáu phương pháp trên 36 cặp kịch bản và khoảng cách.
 - [Kết quả gốc](joint/runs/1adccc8b2bc9/) chứa bảng full.csv và các thư mục theo khoảng cách, mã kịch bản và RngRun. Mỗi lượt có nhật ký, trace điều khiển, thống kê QoS và XML của FlowMonitor.
-- [Chênh lệch Joint so với V2](joint/full_comparison.csv) và [biểu đồ P95](joint/P95.png) dùng cùng tập kịch bản.
+- [Chênh lệch giữa Joint và RSSI-QoS V2](joint/full_comparison.csv) và [biểu đồ P95](joint/P95.png) cho thấy mức thay đổi so với phiên bản trước. V2 chỉ điều chỉnh OBSS/PD, còn Joint điều chỉnh cả OBSS/PD và công suất AP.
 - [Kết quả chạy lại](joint/rerun/verification.csv) kiểm tra khả năng tái lập với cùng hai giá trị RngRun.
 - [Khảo sát công suất](sensitivity/cases.csv) dùng cùng công suất danh định ở hai AP. [Bảng đối chiếu](sensitivity/joint_minus_fixed.csv) tính hiệu số giữa Joint và từng cấu hình cố định.
 

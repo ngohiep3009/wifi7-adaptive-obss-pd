@@ -58,7 +58,7 @@ Ba phương pháp đối chứng dùng công suất AP mặc định 16,02 dBm. 
 
 So với B3, Joint giảm P95 trung bình từ 538,44 xuống 352,49 ms và giảm tỷ lệ mất gói từ 7,76% xuống 5,05%. Các số liệu phản ánh hai bố trí tĩnh đã thử với hai giá trị `RngRun`.
 
-[Bảng theo từng kịch bản](experiments/2ap/joint/full_means.csv) gồm cả hai phiên bản R3 và V2. [Khảo sát công suất](experiments/2ap/sensitivity/overall.csv) tổng hợp 22 cấu hình cố định với hai ngưỡng OBSS/PD và 11 mức công suất từ 10 đến 20 dBm.
+[Bảng theo từng kịch bản](experiments/2ap/joint/full_means.csv) so sánh **Joint** với B1, B2 và B3. Bảng cũng lưu kết quả của hai thuật toán trước đây (R3 và RSSI-QoS V2) để đối chiếu. [Khảo sát công suất](experiments/2ap/sensitivity/overall.csv) tổng hợp 22 cấu hình cố định với hai ngưỡng OBSS/PD và 11 mức công suất từ 10 đến 20 dBm.
 
 ## Mã nguồn và dữ liệu
 

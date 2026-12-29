@@ -1,96 +1,28 @@
-# Adaptive OBSS/PD Optimization for Wi-Fi 7 Networks
+# Tối ưu thích nghi cho mạng Wi-Fi 7 với yêu cầu chất lượng dịch vụ
 
-## 1. Overview
+Đồ án khảo sát cách điều chỉnh ngưỡng OBSS/PD và công suất phát của AP khi hai BSS dùng chung kênh. Mục tiêu là giảm độ trễ và tỷ lệ mất gói trong khi duy trì goodput của ứng dụng.
 
-This project investigates adaptive OBSS/PD (Overlapping Basic Service Set Packet Detection) threshold adjustment for QoS-aware Wi-Fi 7 networks.
+## Mô hình
 
-The objective is to improve network throughput while controlling latency and maintaining fair performance among neighboring BSSs under varying traffic conditions.
+Mô phỏng dùng ns-3.47 với IEEE 802.11be đơn liên kết. Hai AP cách nhau 35 m hoặc 55 m, cùng dùng kênh 36 ở băng tần 5 GHz, độ rộng 20 MHz. Mỗi AP gửi lưu lượng UDP xuống ba STA. Hai BSS có BSS Color khác nhau.
 
-The project uses **ns-3.47** for network simulation.
+Bộ điều khiển [Joint](experiments/2ap/joint/joint.h) dùng RSSI liên BSS ở đầu phiên để phân loại điều kiện truyền. Cứ 200 ms, bộ điều khiển xét tải, goodput, độ trễ và hàng đợi để chọn công suất danh định của từng AP và ngưỡng OBSS/PD cho các thiết bị trong hai BSS.
 
-## 2. Research Objectives
+## Kết quả mô phỏng
 
-- Investigate OBSS/PD and Spatial Reuse mechanisms.
-- Develop a Wi-Fi 7 simulation environment with overlapping BSSs.
-- Evaluate network performance under different fixed OBSS/PD thresholds.
-- Design an adaptive OBSS/PD threshold adjustment mechanism.
-- Compare the proposed mechanism with baseline approaches.
+Mỗi phương pháp được đánh giá trên 18 kịch bản tải ở hai khoảng cách, với RngRun 1 và 2. Bảng trình bày trung bình của 72 lượt cho mỗi phương pháp. Cột P95 là trung bình các phân vị 95 của từng lượt.
 
-## 3. Current Simulation Model
+| Phương pháp | Goodput (Mbps) | Trễ trung bình (ms) | P95 (ms) | Mất gói (%) |
+|---|---:|---:|---:|---:|
+| B1, cố định −82 dBm | 84,76 | 231,98 | 575,74 | 8,99 |
+| B2, cố định −62 dBm | 83,24 | 252,72 | 597,15 | 10,10 |
+| B3, điều chỉnh theo độ trễ | 85,92 | 214,28 | 538,44 | 7,76 |
+| Joint | 88,96 | 164,11 | 352,49 | 5,05 |
 
-The initial simulation includes:
+[Bảng theo từng kịch bản](experiments/2ap/joint/full_means.csv) gồm cả hai phiên bản R3 và V2. [Khảo sát công suất](experiments/2ap/sensitivity/overall.csv) tổng hợp 22 cấu hình cố định với hai ngưỡng OBSS/PD và 11 mức công suất từ 10 đến 20 dBm.
 
-- Wi-Fi standard: IEEE 802.11be (Wi-Fi 7).
-- Two overlapping BSSs.
-- Two access points and six stations.
-- Shared wireless channel: 5 GHz, channel 36, 20 MHz.
-- BSS Coloring.
-- UDP downlink traffic.
-- Constant OBSS/PD algorithm.
-- FlowMonitor for QoS measurements.
+## Mã nguồn và dữ liệu
 
-### Performance Metrics
-
-- Throughput
-- Delay
-- Jitter
-- Packet delivery and loss statistics
-- OBSS/PD reset events
-
-## 4. Project Structure
-
-```text
-wifi7-adaptive-obss-pd/
-├── simulations/
-│   └── wifi7-two-bss.cc
-├── analysis/
-├── results/
-├── docs/
-├── README.md
-└── .gitignore
-```
-
-## 5. Running the Simulation
-
-Requirements:
-
-- Ubuntu/Linux
-- ns-3.47
-- C++ compiler
-
-Copy the simulation file into the ns-3 `scratch/` directory:
-
-```bash
-cp simulations/wifi7-two-bss.cc /path/to/ns-3-dev/scratch/
-```
-
-Run the simulation from the ns-3 root directory:
-
-```bash
-./ns3 run scratch/wifi7-two-bss
-```
-
-## 6. Current Progress
-
-**Completed:**
-- Two-BSS Wi-Fi 7 topology.
-- BSS Coloring and shared-channel configuration.
-- UDP traffic generation.
-- Throughput measurements.
-- FlowMonitor integration.
-- OBSS/PD reset-event monitoring.
-
-**In Progress:**
-- Verification of OBSS/PD activation.
-- Fixed-threshold performance evaluation.
-- Traffic variation scenarios.
-
-**Planned:**
-- Adaptive threshold adjustment algorithm.
-- QoS optimization and comparative evaluation.
-
-## 7. Research Status
-
-This repository currently contains an initial simulation baseline.
-
-The adaptive OBSS/PD algorithm has not yet been implemented, and the effectiveness of Spatial Reuse has not yet been experimentally verified.
+- [Thí nghiệm Joint](experiments/2ap/README.md) gồm mã mô phỏng, cấu hình chạy, dữ liệu từng lượt và cách kiểm tra kết quả.
+- [Mô hình hai BSS ban đầu](simulations/wifi7-two-bss.cc) dùng cho các thí nghiệm OBSS/PD trước Joint. Để chạy mô hình này, chép tệp vào thư mục scratch của ns-3 rồi chạy `./ns3 run scratch/wifi7-two-bss` từ thư mục gốc ns-3.
+- [Các script phân tích](analysis/) và [kết quả ban đầu](results/) được lưu theo nhóm thí nghiệm, gồm tải ổn định (S1), tải tăng đột ngột (S2) và tải biến động (S3).

@@ -1,7 +1,4 @@
-// Experimental variant of the supplied review2 implementation. Use --baseline4=1.
-// Changes: proactive NACK trigger, conditional hold across changes, and
-// delay credit near full delivery and threshold release when load shifts.
-// This is a research candidate. It keeps the original measurement conventions.
+// Two-BSS downlink simulation. The --baseline4=1 option enables Joint.
 #include <fstream>
 #include <array>
 #include <algorithm>
@@ -402,7 +399,7 @@ PhyTransmissionCallback(uint32_t apId,
 
 
 // =====================================================
-// PER-SECOND QOS MONITORING
+// WINDOWED QOS MONITORING
 // =====================================================
 
 std::ofstream qosWindowFile;
@@ -420,7 +417,7 @@ struct BssControllerState
     double prevOffered = 0.0;
     bool hasPrevOffered = false;
 
-    // B4-R2 evaluation state machine
+    // State inherited from the R3 simulation
     enum Phase : int
     {
         IDLE = 0,
@@ -568,7 +565,7 @@ RecordQosWindow(ApplicationContainer serverApps,
     double bss2MeanDelayMs = bss2DelayPackets ?
         static_cast<double>(bss2DelayNs) / bss2DelayPackets / 1e6 : 0.0;
 
-    // Sample AP AC_BE queues BEFORE B4 makes its control decision.
+    // Read the AP AC_BE queues before updating the controller.
     Ptr<WifiNetDevice> ap1Wifi =
         DynamicCast<WifiNetDevice>(ap1NetDevice);
     Ptr<WifiNetDevice> ap2Wifi =
@@ -675,21 +672,8 @@ RecordQosWindow(ApplicationContainer serverApps,
     }
 
     // =========================================================================
-    // B4-R2 (review controller, revision 2)
-    //
-    // Changes versus B4-R, all derived from the S2 35 m trace:
-    //  1. Harm is watched from the FIRST window after a threshold step (no blind
-    //     skip window) on the pooled goodput of BOTH BSSs.
-    //  2. Harm memory is shared by both BSSs and scoped to the load regime: a
-    //     rung that failed blocks itself and everything above until the regime
-    //     changes or kHarmMemoryWindows pass. No exponential retry of a rung.
-    //  3. Benefit is decided on pooled epochs of 10 windows with a standard-error
-    //     test, so noise cannot be accepted as "improvement".
-    //  4. A rung that ignores no OBSS frame is classified after 2 windows and the
-    //     existing baseline is reused (no 8-window epoch to learn "nothing").
-    //  5. Objective: G = sum(goodput)/sum(offered) (<=1). Delay is only a guard
-    //     while queues are not saturated, NACK only a secondary harm signal.
-    // =========================================================================
+    // Joint uses the current window to set AP power and the OBSS/PD
+    // threshold for all devices in each BSS. See Controller::Update.
     (void)offeredLoad1Mbps;
     (void)offeredLoad2Mbps;
 
@@ -1215,7 +1199,7 @@ UdpClientHelper client(
             "MaxPackets",
             UintegerValue(1000000));
 
-        // One packet every 1 ms
+        // Packet interval for this flow
         client.SetAttribute(
             "Interval",
             TimeValue(
@@ -1291,7 +1275,7 @@ Ptr<FlowMonitor> monitor =
     flowmonHelper.InstallAll();
 
 // =====================================================
-// START PER-SECOND QOS MONITORING
+// START WINDOWED QOS MONITORING
 // =====================================================
 
 qosWindowFile.open("wifi7-qos-windows.csv");
